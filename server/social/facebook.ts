@@ -12,7 +12,7 @@
  * person whose account it is.
  */
 
-import type { Page } from "playwright";
+import type { Locator, Page } from "playwright";
 import { clockParts, roundMinute, WHERE } from "./plan.ts";
 import {
   find,
@@ -21,8 +21,8 @@ import {
   settle,
   shoot,
   StepFailed,
+  pasteInto,
   waitForPosted,
-  writeInto,
 } from "./steps.ts";
 
 /** Business Suite's time field accepts any minute, so nothing is rounded away. */
@@ -59,35 +59,53 @@ export async function postToFacebook(job: Posting): Promise<{ note: string; sure
 
   // Whose Page this is about to post as. Not changed here — only read, and
   // said out loud, so it is in the log if it was ever the wrong one.
-  const who = await maybe(page, ['[role="banner"] [role="button"] span', 'header span'], 2_500);
+  const who = await maybe(
+    page,
+    [
+      'div:has-text("Post to") >> [role="combobox"]',
+      '[aria-label*="Post to" i]',
+      '[role="banner"] [role="button"] span',
+      "header span",
+    ],
+    3_000,
+  );
   const name = (await who?.innerText().catch(() => ""))?.trim();
   if (name) say(`Posting as ${name.split("\n")[0]}.`);
 
   step("attaching the video");
   say("Attaching the video…");
-  const chooser = await fileInput(page);
-  await chooser.setInputFiles(job.filePath);
+  await attachVideo(page, job.filePath);
 
   step("waiting for Facebook to take the file");
   say("Waiting for Facebook to take the file…");
-  const caption = await find(
-    page,
-    "waiting for Facebook to take the file",
-    "the description box",
-    [
-      'div[contenteditable="true"][role="textbox"]',
-      '[aria-label*="escription"] div[contenteditable="true"]',
-      'div[contenteditable="true"]',
-    ],
-    { timeout: 300_000 },
-  );
+  // Next staying greyed out *is* the upload: the composer will not let the
+  // step be left until the file is in. So that is what gets waited on, and
+  // it is the same wait whether the file is 8 MB or 80.
+  await untilOn(page, await onward(page), 300_000);
   stopped(signal);
 
   step("writing the description");
   say("Writing the description…");
-  await writeInto(caption, job.caption);
+  const caption = await find(
+    page,
+    "writing the description",
+    "the description box",
+    [
+      '[aria-label*="escription"] div[contenteditable="true"]',
+      'div[contenteditable="true"][role="textbox"]',
+      'div[contenteditable="true"]',
+    ],
+    { timeout: 30_000 },
+  );
+  await pasteInto(page, caption, job.caption, say);
   await page.keyboard.press("Escape").catch(() => {});
   await page.waitForTimeout(600);
+  stopped(signal);
+
+  // Create → Edit → Share. The description and the Page are on the first
+  // step; scheduling and the button that actually publishes are on the last.
+  step("going on to the last step");
+  const publish = await toTheEnd(page, say, signal);
   stopped(signal);
 
   if (job.at) {
@@ -98,12 +116,6 @@ export async function postToFacebook(job: Posting): Promise<{ note: string; sure
   stopped(signal);
   step("publishing");
   say(job.at ? "Scheduling it…" : "Publishing it…");
-  const publish = await find(page, "publishing", "the Publish button", [
-    'div[role="button"]:has-text("Schedule reel")',
-    'div[role="button"]:has-text("Publish")',
-    'role=button[name=/^(publish|schedule)/i]',
-    'button:has-text("Publish")',
-  ]);
   await publish.click();
 
   // Business Suite interrupts publishing with its own boxes — a music or
@@ -136,27 +148,151 @@ export async function postToFacebook(job: Posting): Promise<{ note: string; sure
   return { sure: true, note: job.at ? "Scheduled on Facebook." : "Published to Facebook." };
 }
 
-/** The hidden file input, in the page or in whichever frame holds the composer. */
-async function fileInput(page: Page) {
-  const tries = ['input[type="file"][accept*="video"]', 'input[type="file"]'];
-  const inPage = await find(page, "attaching the video", "the file box", tries, {
-    timeout: 8_000,
+/** Every way an `<input type=file>` has been reachable in this composer. */
+const INPUTS = ['input[type="file"][accept*="video"]', 'input[type="file"]'];
+
+/** And the button for when it is not — see `attachVideo`. */
+const ADD_VIDEO = [
+  "role=button[name=/^add video$/i]",
+  'div[role="button"]:has-text("Add Video")',
+  "role=button[name=/add (a )?video|upload video|select (a )?video|add media/i]",
+  'div[role="button"]:has-text("Select video")',
+];
+
+/**
+ * Put the file into the composer.
+ *
+ * There was an `<input type=file>` to set, and then there was not. The reel
+ * composer's Media card has an **Add Video** button and nothing behind it:
+ * the input is made when the button is pressed, and pressing it opens the
+ * computer's own file dialog. A hunt for an input that is not there fails at
+ * "attaching the video" with a screenshot of a page that looks perfectly
+ * fine, which is exactly what happened.
+ *
+ * So: the input where there is one, and where there is not, press the button
+ * and answer the dialog it opens. Playwright takes that dialog over, so
+ * nothing appears on screen and nothing is left waiting for a person.
+ */
+export async function attachVideo(page: Page, filePath: string): Promise<void> {
+  const direct = await find(page, "attaching the video", "the file box", INPUTS, {
+    timeout: 6_000,
     needVisible: false,
   }).catch(() => null);
-  if (inPage) return inPage;
+  if (direct) {
+    await direct.setInputFiles(filePath);
+    return;
+  }
 
   for (const frame of page.frames()) {
-    for (const how of tries) {
+    for (const how of INPUTS) {
       const found = frame.locator(how).first();
-      if ((await found.count().catch(() => 0)) > 0) return found;
+      if ((await found.count().catch(() => 0)) > 0) {
+        await found.setInputFiles(filePath);
+        return;
+      }
     }
   }
-  throw new StepFailed(
-    "attaching the video",
-    "the file box",
-    tries,
-    await shoot(page, "facebook-file"),
-  );
+
+  const button = await find(page, "attaching the video", "the Add Video button", ADD_VIDEO, {
+    timeout: 25_000,
+  });
+  try {
+    const [chooser] = await Promise.all([
+      page.waitForEvent("filechooser", { timeout: 30_000 }),
+      button.click(),
+    ]);
+    await chooser.setFiles(filePath);
+  } catch {
+    throw new StepFailed(
+      "attaching the video",
+      "a file dialog after pressing Add Video",
+      [...INPUTS, ...ADD_VIDEO],
+      await shoot(page, "facebook-file"),
+    );
+  }
+}
+
+/** The button that leaves the step being looked at. */
+async function onward(page: Page) {
+  return find(page, "going on to the last step", "the Next button", [
+    "role=button[name=/^next$/i]",
+    'div[role="button"]:has-text("Next")',
+    'button:has-text("Next")',
+  ]);
+}
+
+/**
+ * Wait for a button to be pressable, not merely on screen.
+ *
+ * Facebook draws a step's Next greyed out until that step is finished, as a
+ * `div` with `aria-disabled` — which is visible, and which `isEnabled` says
+ * nothing about, since it is not a `<button>`. Pressing it does nothing at
+ * all, silently. So the attribute is what gets watched, and watching it is
+ * also how the upload is waited on: Next comes alive when the file is in.
+ */
+async function untilOn(page: Page, button: Locator, timeout: number): Promise<void> {
+  const until = Date.now() + timeout;
+  for (;;) {
+    const off =
+      (await button.getAttribute("aria-disabled").catch(() => null)) === "true" ||
+      !(await button.isEnabled().catch(() => true));
+    if (!off) return;
+    if (Date.now() >= until) {
+      throw new StepFailed(
+        "waiting for Facebook to take the file",
+        "a Next button that could be pressed",
+        ["aria-disabled going away on Next — the upload never finished"],
+        await shoot(page, "facebook-waiting"),
+      );
+    }
+    await page.waitForTimeout(1_000);
+  }
+}
+
+/** The button that actually posts, once there is nowhere further to go. */
+const PUBLISH = [
+  'div[role="button"]:has-text("Schedule reel")',
+  "role=button[name=/^(publish|share now|schedule( reel| post)?)$/i]",
+  'div[role="button"]:has-text("Publish")',
+  'button:has-text("Publish")',
+];
+
+/**
+ * Walk the composer to its last step.
+ *
+ * Create → Edit → Share, and the number of steps is not something to count
+ * on: Facebook adds and removes them. So this looks for the button that
+ * publishes, and presses Next when it cannot find one, up to four times —
+ * enough for any wizard this has seen, and a bound so a page it does not
+ * understand stops rather than pressing Next forever.
+ */
+export async function toTheEnd(
+  page: Page,
+  say: (line: string) => void,
+  signal: AbortSignal,
+): Promise<Locator> {
+  for (let step = 0; step < 4; step += 1) {
+    if (signal.aborted) throw new Error("Stopped.");
+    const there = await maybe(page, PUBLISH, 2_500);
+    if (there) return there;
+
+    const next = await maybe(
+      page,
+      ["role=button[name=/^next$/i]", 'div[role="button"]:has-text("Next")'],
+      2_500,
+    );
+    if (!next) break;
+    await untilOn(page, next, 120_000);
+    await next.click();
+    say("Next…");
+    await page.waitForTimeout(2_000);
+  }
+
+  // One last look, with real waiting this time, so the failure names the
+  // publish button rather than whichever step it gave up on.
+  return find(page, "going on to the last step", "the Publish button", PUBLISH, {
+    timeout: 20_000,
+  });
 }
 
 /**

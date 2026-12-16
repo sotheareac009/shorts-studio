@@ -134,6 +134,10 @@ export async function browserFor(platform: Platform): Promise<BrowserContext> {
       // opened it.
       "--disable-blink-features=AutomationControlled",
     ],
+    // Captions are pasted in, not typed — Khmer loses its vowels and
+    // subscripts when it arrives as one key event per character — and a page
+    // may not write to the clipboard without being allowed to.
+    permissions: ["clipboard-read", "clipboard-write"],
     // Long enough for a slow upload page to settle on a slow connection.
     timeout: 120_000,
   };

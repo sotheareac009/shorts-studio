@@ -20,8 +20,8 @@ import {
   settle,
   shoot,
   StepFailed,
+  pasteInto,
   waitForPosted,
-  writeInto,
 } from "./steps.ts";
 
 /** TikTok's time picker offers minutes in fives, and nothing between. */
@@ -87,12 +87,15 @@ export async function postToTikTok(job: Posting): Promise<{ note: string; sure: 
 
   step("writing the caption");
   say("Writing the caption…");
-  await writeInto(caption, job.caption);
+  await pasteInto(page, caption, job.caption, say);
   // The editor turns a typed "#tag" into a chip and opens a suggestion list
   // over the buttons underneath; clicking away closes it.
   await page.keyboard.press("Escape").catch(() => {});
   await page.mouse.click(12, 12).catch(() => {});
   await page.waitForTimeout(600);
+
+  step("letting everyone see it");
+  await makePublic(page, say);
 
   if (job.aiLabel) {
     step("labelling it as AI-made");
@@ -168,6 +171,70 @@ async function fileInput(page: Page) {
     }
   }
   throw new StepFailed("attaching the video", "the file box", tries, await shoot(page, "tiktok-file"));
+}
+
+/**
+ * "Who can see this post" — set to everyone.
+ *
+ * TikTok does not always open on Everyone. It remembers the last choice, and
+ * it quietly picks "Only me" for accounts it is still making its mind up
+ * about — which is how a video that posted perfectly well ended up visible
+ * to nobody. Posting is the point, so this says so rather than leaving it to
+ * whatever the box happened to be showing.
+ *
+ * Not fatal if the control has moved: a post that is up and private can be
+ * made public in two clicks, and a run that refused to post at all cannot.
+ */
+async function makePublic(page: Page, say: (line: string) => void): Promise<void> {
+  const box = await maybe(
+    page,
+    // Every one of these is tied to the words next to the control. A loose
+    // `[role="combobox"]` would match the caption box, which is one too —
+    // and clicking into the caption looking for a privacy menu is how a
+    // caption gets mangled by something meant to help.
+    [
+      '[data-e2e="privacy_dropdown"]',
+      'div:has-text("Who can see this post") >> select',
+      'div:has-text("Who can see this post") >> [role="combobox"]:not([contenteditable="true"])',
+      'div:has-text("Who can see this post") >> button',
+      'select:near(:text("Who can see this post"))',
+    ],
+    4_000,
+  );
+  if (!box) {
+    say("Could not find TikTok's “who can see this” box — left as it was.");
+    return;
+  }
+
+  // A real `<select>` is set outright; TikTok's own dropdown has to be
+  // opened and its option clicked, like any other menu on the page.
+  const tag = await box.evaluate((node) => node.tagName.toLowerCase()).catch(() => "");
+  if (tag === "select") {
+    const set = await box.selectOption({ label: "Everyone" }).catch(() => null);
+    say(set ? "Set it so everyone can see it." : "Left “who can see this” as it was.");
+    return;
+  }
+
+  const already = ((await box.innerText().catch(() => "")) || "").toLowerCase();
+  if (already.includes("everyone")) {
+    say("Everyone can see it already.");
+    return;
+  }
+  await box.click().catch(() => {});
+  await page.waitForTimeout(500);
+  const everyone = await maybe(
+    page,
+    ['[role="option"]:has-text("Everyone")', 'li:has-text("Everyone")', 'text=/^everyone$/i'],
+    3_000,
+  );
+  if (!everyone) {
+    await page.keyboard.press("Escape").catch(() => {});
+    say("Could not find “Everyone” in TikTok's privacy list — left as it was.");
+    return;
+  }
+  await everyone.click().catch(() => {});
+  await page.waitForTimeout(400);
+  say("Set it so everyone can see it.");
 }
 
 /**

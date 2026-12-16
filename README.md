@@ -198,6 +198,29 @@ Three things protect that session:
 
 The only thing that deletes a session is **Forget** on the panel.
 
+**Captions are pasted, never typed.** Both uploaders use a rich-text editor,
+and typing sends one key event per character. Khmer is not one character per
+letter — a syllable is a consonant with subscripts stacked under it and vowel
+signs around it — and an editor handed those as separate keystrokes drops and
+reorders them. A caption went out reading `អនកកលឿនបំផុត` where it should have
+read `អ្នកកំពុងហោះលឿនបំផុត`, and nothing in the log said so, because as far as
+the run was concerned the caption had been written. A paste is one event
+carrying the whole string, so there is nothing to drop; the clipboard first, a
+paste event handed straight to the editor second, typing last. Whichever is
+used, the box is read back and compared with the whitespace ignored, and a
+caption that lost letters stops the post instead of going out broken.
+
+**Facebook's composer is a three-step wizard with no file input.** Create →
+Edit → Share. The Media card has an **Add Video** button and nothing behind
+it: the input is made when the button is pressed, and pressing it opens the
+computer's own file dialog, which Playwright takes over. Next stays greyed out
+as a `div` with `aria-disabled` until the upload finishes — which is both the
+trap (it is visible, and `isEnabled` says nothing about a div) and the signal
+worth waiting on. The description and the Page are on the first step;
+scheduling and the button that publishes are on the last, so the composer is
+walked forward until a publish button appears rather than to a counted number
+of steps.
+
 **Pressing Post is not always the last press.** TikTok runs a copyright and
 content check for about ten minutes after an upload, and pressing Post while
 it is still going puts up "Continue to post?" — Cancel, or Post now. Facebook

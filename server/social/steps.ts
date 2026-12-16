@@ -107,21 +107,123 @@ export async function maybe(
 }
 
 /**
- * Type into a box that is not an `<input>`.
+ * Put text into a box that is not an `<input>` — by pasting it, never typing.
  *
- * Both of these use a rich-text editor — a `contenteditable` div — and
- * setting its text outright does nothing: the editor keeps its own copy of
- * the content and only updates it from real key events. So the text is
- * typed, and the first click is what tells the editor it has focus.
+ * Typing was wrong, and quietly so. Both of these use a rich-text editor —
+ * Draft.js on TikTok, Lexical on Facebook — and typing sends one key event
+ * per character. Khmer is not one character per letter: a syllable is a
+ * consonant with subscripts stacked under it and vowel signs around it, and
+ * an editor handed those as separate keystrokes, with no composition around
+ * them, drops and reorders them. A caption went out reading
+ * "អនកកលឿនបំផុត" where it should have read "អ្នកកំពុងហោះលឿនបំផុត" — the same
+ * sentence with its subscripts and vowels missing. Nothing in the log said
+ * so, because as far as the run was concerned the caption had been written.
  *
- * Typed with no delay between keys: a caption can be two thousand characters
- * and a human-ish delay would spend two minutes on it.
+ * Pasting is what a person would do, and it is one event carrying the whole
+ * string, so there is nothing to drop. Three ways, closest to a real paste
+ * first — and whichever is used, the box is read back afterwards. A caption
+ * that silently lost half its letters is worse than a run that stops.
  */
-export async function writeInto(box: Locator, text: string): Promise<void> {
-  await box.click();
-  await box.press("ControlOrMeta+a").catch(() => {});
-  await box.press("Delete").catch(() => {});
-  await box.type(text, { delay: 0 });
+/**
+ * What the page has that this side does not.
+ *
+ * The server is compiled without the browser's types, which is right —
+ * nothing here has a `navigator` — so the few things the snippets below
+ * reach for are named once, here. The type is erased before the function is
+ * sent to the page, so this costs the page nothing.
+ */
+interface PageWindow {
+  DataTransfer: new () => { setData(kind: string, what: string): void };
+  ClipboardEvent: new (kind: string, init: Record<string, unknown>) => unknown;
+  navigator: { clipboard: { writeText(what: string): Promise<void> } };
+}
+
+export async function pasteInto(
+  page: Page,
+  box: Locator,
+  text: string,
+  say?: (line: string) => void,
+): Promise<void> {
+  const empty = async () => {
+    await box.click();
+    await box.press("ControlOrMeta+a").catch(() => {});
+    await box.press("Delete").catch(() => {});
+    await page.waitForTimeout(200);
+  };
+
+  const ways: { how: string; put: () => Promise<void> }[] = [
+    {
+      how: "pasting it",
+      put: async () => {
+        await page.evaluate(
+          (what) => (globalThis as unknown as PageWindow).navigator.clipboard.writeText(what),
+          text,
+        );
+        await box.press("ControlOrMeta+v");
+      },
+    },
+    {
+      // No clipboard involved: the editor is handed a paste event directly,
+      // which is the same thing it would get from one, and needs no
+      // permission and no focused window.
+      how: "handing it a paste",
+      put: () =>
+        box.evaluate((node, what) => {
+          const win = (node as unknown as { ownerDocument: { defaultView: PageWindow } })
+            .ownerDocument.defaultView;
+          const carried = new win.DataTransfer();
+          carried.setData("text/plain", what);
+          const editor = node as unknown as {
+            focus(): void;
+            dispatchEvent(what: unknown): boolean;
+          };
+          editor.focus();
+          editor.dispatchEvent(
+            new win.ClipboardEvent("paste", {
+              clipboardData: carried,
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+        }, text),
+    },
+    // Last, and only because a caption in English typed correctly for months.
+    { how: "typing it", put: () => box.type(text, { delay: 0 }) },
+  ];
+
+  for (const [index, { how, put }] of ways.entries()) {
+    await empty();
+    try {
+      await put();
+    } catch {
+      continue;
+    }
+    await page.waitForTimeout(800);
+    if (await arrivedWhole(box, text)) {
+      if (index > 0 && say) say(`Wrote the caption by ${how}.`);
+      return;
+    }
+  }
+  throw new Error(
+    "The caption would not go into the box with all of its letters — Khmer loses its " +
+      "vowels and subscripts in some editors. Nothing was posted with a broken caption; " +
+      "the browser is open, so it can be pasted in by hand.",
+  );
+}
+
+/**
+ * Whether what is in the box is the whole text and not a sieve of it.
+ *
+ * Whitespace is ignored, because an editor is free to turn a blank line into
+ * a paragraph or a `#tag` into a chip, and both change the spacing without
+ * changing a word. Anything *extra* is allowed through and anything missing
+ * is not: this exists to catch dropped letters, which is the fault it was
+ * written for, and being strict the other way would fail good captions.
+ */
+async function arrivedWhole(box: Locator, text: string): Promise<boolean> {
+  const bare = (what: string) => what.replace(/\s+/gu, "");
+  const got = await box.innerText().catch(() => "");
+  return bare(got).includes(bare(text));
 }
 
 /**
