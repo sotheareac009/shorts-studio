@@ -16,6 +16,7 @@ import type { Locator, Page } from "playwright";
 import { clockParts, roundMinute, WHERE } from "./plan.ts";
 import {
   buttonSaying,
+  dismissNotice,
   find,
   looksSignedOut,
   pressFirmly,
@@ -151,6 +152,7 @@ export async function postToFacebook(job: Posting): Promise<{ note: string; sure
   );
   if (!ok) {
     const shot = await shoot(page, "facebook-after-publish");
+    await dismissNotice(page, say);
     return {
       sure: false,
       note: shot
@@ -158,6 +160,9 @@ export async function postToFacebook(job: Posting): Promise<{ note: string; sure
         : "It took the press, but Facebook never said the reel went up — check the Page.",
     };
   }
+  // Facebook's "Reel processing" box, whose Done button only shuts it — and
+  // which would otherwise sit over the composer when the next video opens.
+  await dismissNotice(page, say);
   return { sure: true, note: job.at ? "Scheduled on Facebook." : "Published to Facebook." };
 }
 

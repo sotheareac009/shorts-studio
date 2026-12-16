@@ -19,6 +19,7 @@ import {
   timesFor,
   WHERE,
   whyNot,
+  wouldDismiss,
   wouldPress,
 } from "./plan.ts";
 
@@ -215,6 +216,23 @@ check("nothing that loses the work is ever pressed", () => {
   ]) {
     assert.equal(wouldPress(never), false, never);
   }
+});
+
+check("a notice that only needs closing gets closed", () => {
+  // Facebook ends a good upload with "Reel processing", whose Done button
+  // does nothing but shut the box. Left open it sits over the composer and
+  // the next video in the run opens behind it.
+  for (const word of ["Done", "OK", "Okay", "Got it", "Close", "Dismiss"]) {
+    assert.ok(wouldDismiss(word), word);
+  }
+  // Nothing that throws the work away, here either.
+  for (const never of ["Cancel", "Discard", "Delete", "Save draft", "Back", "Undo"]) {
+    assert.equal(wouldDismiss(never), false, never);
+  }
+  // And the two lists stay apart: closing a notice agrees to nothing, so
+  // "Done" must never stand in for a confirmation.
+  assert.equal(wouldPress("Done"), false);
+  assert.equal(wouldDismiss("Post now"), false);
 });
 
 console.log(failed ? `\n${failed} failed` : "\nall ok");

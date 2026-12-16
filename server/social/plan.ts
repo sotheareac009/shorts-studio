@@ -250,3 +250,31 @@ export function wouldPress(label: string): boolean {
   const word = label.trim().replace(/\s+/g, " ");
   return CONFIRM_WORDS.some((words) => words.test(word));
 }
+
+/**
+ * The words on a button that only closes a notice.
+ *
+ * Kept apart from CONFIRM_WORDS because the two are asked different
+ * questions. A confirmation stands between a press and the post, and
+ * pressing it agrees to something. These come *after*: Facebook ends a
+ * successful upload with "Reel processing — once your reel finishes
+ * processing, it will be published", and a Done button that does nothing
+ * but shut the box. Nothing is agreed to by pressing one.
+ *
+ * It still matters that it gets pressed. A notice left open sits over the
+ * composer, and the next video in the same run opens behind it.
+ */
+export const DISMISS_WORDS: RegExp[] = [
+  /^done$/i,
+  /^ok(ay)?$/i,
+  /^got it$/i,
+  /^close$/i,
+  /^dismiss$/i,
+  /^continue to (post|page)$/i,
+];
+
+/** Whether a button with this label is one of them. */
+export function wouldDismiss(label: string): boolean {
+  const word = label.trim().replace(/\s+/g, " ");
+  return DISMISS_WORDS.some((words) => words.test(word));
+}

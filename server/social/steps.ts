@@ -19,7 +19,7 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { Locator, Page } from "playwright";
 import { WORK_DIR } from "../config.ts";
-import { CONFIRM_WORDS } from "./plan.ts";
+import { CONFIRM_WORDS, DISMISS_WORDS } from "./plan.ts";
 
 /** Where the picture of a failure is written. */
 export const SHOT_DIR = path.join(WORK_DIR, "social", "shots");
@@ -498,4 +498,33 @@ export async function pressFirmly(
     ["clicked it", "pressed Enter on it", "pressed Space on it", "none of the three moved the page"],
     await shoot(page, `${step}-nothing-happened`),
   );
+}
+
+/**
+ * Close whatever notice the site has left on screen.
+ *
+ * Facebook ends a successful upload with a "Reel processing" box whose Done
+ * button does nothing but shut it. Harmless to leave, until the next video
+ * in the same run opens the composer behind it.
+ *
+ * Only the words in `DISMISS_WORDS` are pressed, and only inside a visible
+ * dialog, so a box this does not understand is left alone rather than
+ * guessed at — the same rule as answering a question, for the same reason.
+ */
+export async function dismissNotice(page: Page, say: (line: string) => void): Promise<void> {
+  const boxes = page.locator(BOXES);
+  const many = await boxes.count().catch(() => 0);
+  for (let i = many - 1; i >= Math.max(0, many - 4); i -= 1) {
+    const box = boxes.nth(i);
+    for (const words of DISMISS_WORDS) {
+      const button = box.getByRole("button", { name: words }).first();
+      if (!(await button.isVisible({ timeout: 200 }).catch(() => false))) continue;
+      const said = (((await button.innerText().catch(() => "")) || "it").trim().split("\n")[0] ?? "")
+        .trim();
+      await button.click({ timeout: 5_000 }).catch(() => {});
+      say(`Closed the notice with “${said}”.`);
+      await page.waitForTimeout(600);
+      return;
+    }
+  }
 }

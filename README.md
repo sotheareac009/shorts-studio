@@ -266,6 +266,13 @@ way gets a long look first, so a slow publish is never pressed twice.
 generous on purpose, since none of those happen on their own. Three dead
 presses is a failure with a picture, not a shrug.
 
+**A notice is closed, not left.** Facebook ends a successful upload with a
+"Reel processing" box whose Done button does nothing but shut it. Harmless
+to leave, until the next video in the same run opens the composer behind it.
+`DISMISS_WORDS` is kept apart from `CONFIRM_WORDS` because the two answer
+different questions — a confirmation agrees to something, a notice agrees to
+nothing — and both lists are tested in each direction.
+
 Nothing waits on the person. "Waiting for Facebook to say it posted" is the
 site being watched, not a confirmation being asked for.
 

@@ -20,6 +20,7 @@ import {
   settle,
   shoot,
   StepFailed,
+  dismissNotice,
   pasteInto,
   pressFirmly,
   waitForPosted,
@@ -147,6 +148,7 @@ export async function postToTikTok(job: Posting): Promise<{ note: string; sure: 
     // reported as done either: the run that said "done" over an unanswered
     // question is the reason this is a state of its own.
     const shot = await shoot(page, "tiktok-after-post");
+    await dismissNotice(page, say);
     return {
       sure: false,
       note: shot
@@ -154,6 +156,9 @@ export async function postToTikTok(job: Posting): Promise<{ note: string; sure: 
         : "It took the press, but TikTok never said the video went up — check the account.",
     };
   }
+  // Whatever it put up to say so, shut — the next video in the run opens
+  // the uploader behind anything left on screen.
+  await dismissNotice(page, say);
   return { sure: true, note: job.at ? "Scheduled on TikTok." : "Posted to TikTok." };
 }
 

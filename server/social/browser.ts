@@ -133,6 +133,11 @@ export async function browserFor(platform: Platform): Promise<BrowserContext> {
       // they can see; this only stops the browser volunteering that a script
       // opened it.
       "--disable-blink-features=AutomationControlled",
+      // "Chrome didn't shut down correctly. Restore pages?" — a bubble that
+      // opens over the top-right of the page, where these uploaders keep
+      // their preview and sometimes their buttons. It says nothing worth
+      // reading about a profile this reopens by itself.
+      "--hide-crash-restore-bubble",
     ],
     // Captions are pasted in, not typed — Khmer loses its vowels and
     // subscripts when it arrives as one key event per character — and a page
