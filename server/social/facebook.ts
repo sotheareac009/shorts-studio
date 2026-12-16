@@ -98,7 +98,7 @@ export async function postToFacebook(job: Posting): Promise<{ note: string; sure
   // Create → Edit → Share. The description and the Page are on the first
   // step; scheduling and the button that actually publishes are on the last.
   step("going on to the last step");
-  const publish = await toTheEnd(page, say, signal);
+  await toTheEnd(page, say, signal);
   stopped(signal);
 
   if (job.at) {
@@ -109,7 +109,34 @@ export async function postToFacebook(job: Posting): Promise<{ note: string; sure
   stopped(signal);
   step("publishing");
   say(job.at ? "Scheduling it…" : "Publishing it…");
+
+  // Looked for now, after any scheduling, because that renames it; taken
+  // from the footer rather than the settings above it; and waited on until
+  // it can actually be pressed. A greyed-out Share swallows a click without
+  // a word, which is indistinguishable from having posted.
+  const publish = await buttonSaying(page, "publishing", PUBLISH, {
+    timeout: 20_000,
+    prefer: "last",
+  });
+  await untilOn(page, publish, 120_000);
+  const before = await shape(page);
   await publish.click();
+
+  // Ten seconds of a page that has not changed by one character means the
+  // press did nothing. Saying so here is worth more than two minutes of
+  // waiting and a shrug.
+  for (let waited = 0; waited < 10; waited += 1) {
+    await page.waitForTimeout(1_000);
+    if ((await shape(page)) !== before) break;
+    if (waited === 9) {
+      throw new StepFailed(
+        "publishing",
+        "a publish button that does something when pressed",
+        [...PUBLISH, "it was pressed and the page did not change at all"],
+        await shoot(page, "facebook-dead-publish"),
+      );
+    }
+  }
 
   // Business Suite interrupts publishing with its own boxes — a music or
   // copyright warning, a "publish anyway?" — and an unanswered one looks
@@ -231,7 +258,21 @@ export async function attachVideo(page: Page, filePath: string): Promise<void> {
 
 /** The word on the button that leaves a step, and the one that posts. */
 const NEXT = ["Next"];
-const PUBLISH = ["Publish", "Schedule reel", "Schedule", "Share now", "Share"];
+
+/**
+ * The words the button that posts has worn, and the two that are not it.
+ *
+ * "Share now" and "Save as draft" are *not* here, and that is the point.
+ * The Share step opens with a Scheduling options strip offering "Share now",
+ * "Schedule" and "Save as draft", and the thing that actually posts is in
+ * the footer below all of it. Having "Share now" in this list meant pressing
+ * a choice that was already chosen: nothing happened, nothing said so, and
+ * the run reported that it had pressed publish.
+ *
+ * "Schedule" stays, because the footer button says that once a time is set —
+ * and the footer is reached by preferring the last match, not the first.
+ */
+const PUBLISH = ["Publish", "Share", "Schedule reel", "Schedule"];
 
 /**
  * Enough of the page to tell whether pressing something changed anything.
@@ -254,7 +295,7 @@ async function shape(page: Page): Promise<string> {
  * all, silently. So the attribute is what gets watched, and watching it is
  * also how the upload is waited on: Next comes alive when the file is in.
  */
-async function untilOn(page: Page, button: Locator, timeout: number): Promise<void> {
+export async function untilOn(page: Page, button: Locator, timeout: number): Promise<void> {
   const until = Date.now() + timeout;
   for (;;) {
     const off =
@@ -286,12 +327,18 @@ export async function toTheEnd(
   page: Page,
   say: (line: string) => void,
   signal: AbortSignal,
-): Promise<Locator> {
+): Promise<void> {
   const here = "going on to the last step";
   for (let step = 0; step < 4; step += 1) {
     if (signal.aborted) throw new Error("Stopped.");
-    const there = await buttonSaying(page, here, PUBLISH, { timeout: 2_500, needed: false });
-    if (there) return there;
+    const there = await buttonSaying(page, here, PUBLISH, {
+      timeout: 2_500,
+      needed: false,
+      prefer: "last",
+    });
+    // Found, but deliberately not kept: choosing a schedule renames this
+    // button, so it is looked for again after that, not before.
+    if (there) return;
 
     const next = await buttonSaying(page, here, NEXT, { timeout: 2_500, needed: false });
     if (!next) break;
@@ -315,7 +362,7 @@ export async function toTheEnd(
 
   // One last look, with real waiting this time, so the failure names the
   // publish button rather than whichever step it gave up on.
-  return buttonSaying(page, here, PUBLISH, { timeout: 20_000 });
+  await buttonSaying(page, here, PUBLISH, { timeout: 20_000, prefer: "last" });
 }
 
 /**
@@ -333,17 +380,17 @@ async function schedule(page: Page, at: number, say: (line: string) => void): Pr
   const pad = (n: number) => String(n).padStart(2, "0");
   const clock = `${pad(hour12)}:${pad(when.minute)} ${half}`;
 
-  // The scheduling controls are behind a switch or a disclosure on every
-  // version of this composer, and what it is called keeps changing.
-  const opener = await find(page, "setting the schedule", "Facebook's scheduling option", [
-    'div[role="button"]:has-text("Schedule options")',
-    'div[role="button"]:has-text("Scheduling options")',
-    'role=switch[name=/schedule/i]',
-    'span:has-text("Schedule reel")',
-    "text=/schedul/i",
-  ]);
-  await opener.click().catch(() => {});
-  await page.waitForTimeout(1_200);
+  // The Share step opens on a Scheduling options strip — "Share now",
+  // "Schedule", "Save as draft" — and the date and time boxes only exist
+  // once Schedule is the one chosen. The *first* "Schedule" on the page is
+  // that choice; the last one is the footer button that would post it, and
+  // pressing that here would publish the reel immediately.
+  const choose = await buttonSaying(page, "setting the schedule", ["Schedule"], {
+    timeout: 15_000,
+    prefer: "first",
+  });
+  await choose.click().catch(() => {});
+  await page.waitForTimeout(1_500);
 
   const dateBox = await find(page, "setting the schedule", "Facebook's date box", [
     'input[placeholder*="/"]',

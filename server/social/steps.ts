@@ -348,23 +348,37 @@ export async function waitForPosted(
  * that is what this asks: every button on the page, kept only if what it
  * shows, whitespace tidied, is the word. An icon shows nothing and is out.
  */
+/**
+ * How to hunt, when the same word is on two buttons.
+ *
+ * `prefer: "last"` is for a page's bottom bar: the action that finishes a
+ * form is at the end of it, and the word on it is often also the word on a
+ * setting further up. Facebook's Share step has "Share now" and "Schedule"
+ * as choices in a Scheduling options strip, and then the button that
+ * actually does it in the footer underneath.
+ */
+interface Hunt {
+  timeout?: number;
+  prefer?: "first" | "last";
+}
+
 export async function buttonSaying(
   page: Page,
   step: string,
   words: string[],
-  options?: { timeout?: number; needed?: true },
+  options?: Hunt & { needed?: true },
 ): Promise<Locator>;
 export async function buttonSaying(
   page: Page,
   step: string,
   words: string[],
-  options: { timeout?: number; needed: false },
+  options: Hunt & { needed: false },
 ): Promise<Locator | null>;
 export async function buttonSaying(
   page: Page,
   step: string,
   words: string[],
-  { timeout = 20_000, needed = true }: { timeout?: number; needed?: boolean } = {},
+  { timeout = 20_000, needed = true, prefer = "first" }: Hunt & { needed?: boolean } = {},
 ): Promise<Locator | null> {
   const until = Date.now() + timeout;
   for (;;) {
@@ -374,7 +388,11 @@ export async function buttonSaying(
         .locator('[role="button"], button')
         .filter({ hasText: new RegExp(`^\\s*${plain}\\s*$`, "i") });
       const many = await buttons.count().catch(() => 0);
-      for (let i = 0; i < many; i += 1) {
+      const order =
+        prefer === "last"
+          ? [...Array(many).keys()].reverse()
+          : [...Array(many).keys()];
+      for (const i of order) {
         const one = buttons.nth(i);
         if (await one.isVisible({ timeout: 200 }).catch(() => false)) return one;
       }

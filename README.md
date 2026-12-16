@@ -232,8 +232,17 @@ in view:
   *smallest* element holding the text, and the word is not on the button —
   it is on a span three levels inside it. So the span matched and the button
   never did.
-- By what the button shows: one match, the right one. An icon shows nothing
-  and is out; a wrapper around the word is still the button.
+- By what the button shows, taking the *first* match: on the Share step that
+  is a choice in the Scheduling options strip — "Share now", "Schedule",
+  "Save as draft" — and not the footer action underneath it. Pressing a
+  choice that is already chosen does nothing, says nothing, and reads as
+  having published.
+- By what the button shows, taking the **last** match, and waiting for it to
+  be pressable: the footer. An action that finishes a form is at the end of
+  the page, and `aria-disabled` is dropped from it when the site is ready —
+  a greyed-out Share swallows a click in silence, which is
+  indistinguishable from having posted. An icon shows nothing and is out; a wrapper
+  around the word is still the button.
 
 A press that changes nothing on the page is also treated as a failure there
 and then, rather than repeated — the first run blamed the publish button for
