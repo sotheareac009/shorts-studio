@@ -356,24 +356,45 @@ export function narrationRules(language: string, rate: number, seconds: number):
     // that is what produced a narration of two-second fragments.
     `- This voice reads ${language} at about ${rate} characters a second, so a`,
     `  line must fit the room you leave it: the gap from where it starts to`,
-    `  where the next line starts, less half a second. Space your line starts`,
-    `  six to nine seconds apart and each line has room to be a real sentence.`,
-    // Measured on a real three-minute lesson written to the old version of
-    // this rule, which asked for 0.4s: 29 lines, a median of 0.42s between
-    // one ending and the next beginning, and 17.2s of silence in 180s. The
-    // writer did exactly as it was told, and the result is a narration with
-    // nowhere to breathe — so the voice model's own variation between lines,
-    // which on that film ran from 10.0 to 17.9 characters a second, arrives
-    // with no pause in between to reset against, and the lesson lurches.
+    `  where the next line starts, less four tenths of a second. Space your`,
+    `  line starts six to nine seconds apart and each line has room to be a`,
+    `  real sentence.`,
+    // This rule said "at least a second, prefer a second and a half" and it
+    // was wrong, in a way that is worth recording because the reasoning
+    // looked sound.
     //
-    // A second is the floor now, and the film is a fifth longer than the
-    // length asked for to pay for it. See HEADROOM in length.ts.
-    `- **Leave at least a second of silence between one line and the next**,`,
-    `  and prefer a second and a half. Lines must never overlap. That silence`,
-    `  is not dead air: it is where the viewer catches up, and it is what makes`,
-    `  the next line sound deliberate rather than part of the last one. A`,
-    `  narration with a third of a second between its lines reads as one long`,
-    `  breathless block however good each sentence is.`,
+    // It came from a three-minute lesson measured at a 0.42s median gap,
+    // which lurched. The gap was blamed. But the same paragraph named the
+    // real cause and walked past it: that film's voice ran anywhere from
+    // 10.0 to 17.9 characters a second. Unsteady reading is cured by
+    // steadying the reading, not by padding what comes after it — and the
+    // padding bought a second fault, because a gap written as "at least a
+    // second, prefer one and a half" is a gap nobody is counting.
+    //
+    // Measured against the reference voiceover in `references/voiceover.md`,
+    // a three-minute film whose narration is the thing this is trying to
+    // sound like:
+    //
+    //                    that film      ours, before this
+    //   pause, median      0.40s            0.47s
+    //   pause, mean        0.36s            0.75s
+    //   pause, spread      0.11s            0.55s   ← the whole difference
+    //   longest pause      0.76s            1.89s
+    //   over 0.7s          1 in 67         13 in 29
+    //   talking            86% of it        70% of it
+    //
+    // So 0.42s was never the fault. The fault is that ours are all over the
+    // place: a third of a second here, nearly two seconds there. What a
+    // listener hears as "consistent" is the spread, not the size — every
+    // pause in that film is the same pause.
+    `- **Leave about four tenths of a second between one line and the next —`,
+    `  and the same four tenths every time.** Not "about a second", not`,
+    `  "whatever is left over": the one thing a clean voiceover does is keep`,
+    `  every gap the same length. Measured on the reference film, every pause`,
+    `  in three minutes sits between 0.2 and 0.5 seconds, bar one. Lines must`,
+    `  never overlap, and no gap should run past three quarters of a second`,
+    `  unless it is the question gap below. A long pause is not restraint; at`,
+    `  this spacing it reads as the file having stopped.`,
     `- If a line will not fit its gap, make the gap wider by dropping the next`,
     `  line and covering both beats in this one — never by cutting the sentence`,
     `  down to a fragment, and never by starting it before the line before it`,

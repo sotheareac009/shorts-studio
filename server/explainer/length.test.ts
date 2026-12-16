@@ -536,25 +536,47 @@ check("a card is voiced as whole sentences, not one line per beat", () => {
 });
 
 check("the length is a floor with headroom, and the headroom has a job", () => {
-  // The measured failure: 29 lines over a hard 180 seconds left a median of
-  // 0.42s of silence between them, so the voice had nowhere to breathe and
-  // the model's own 10-to-17.9 characters a second read as lurching. The
-  // headroom is what pays for the silence, and it must not be spent on more
-  // teaching instead — told a film may run to 216s, "fit another step in" is
+  // The headroom is real and stays. What it buys was corrected: it was
+  // written to pay for a second of silence between lines, and the reference
+  // voiceover has 0.4s gaps and is the steadiest reading there is. It buys
+  // room for takes to fit at their own speed, and it must not be spent on
+  // more teaching — told a film may run to 216s, "fit another step in" is
   // the obvious wrong reading.
   assert.equal(ceilingFor(180), 216, "a fifth of headroom on three minutes");
   assert.equal(ceilingFor(45), 54);
   const brief = briefFor({ idea, seconds: 180 }, "explainer-teaching", "x.mp4");
   assert.match(brief, /180 to 216\n?seconds is right/, "the range is not stated");
   assert.match(brief, /not for another step/, "the headroom may be spent on more steps");
-  assert.match(brief, /0\.42 seconds between lines/, "the reason is not given");
+  assert.match(brief, /without being\nplayed fast/, "the reason is not given");
+  // And it must not go back to buying silence, which is what made the
+  // pauses ragged in the first place.
+  assert.ok(
+    !/a second of silence between one line/i.test(brief),
+    "the headroom is being sold as room for longer pauses again",
+  );
 });
 
-check("the narration is told to leave the silence, not 0.4s of it", () => {
-  // This rule asked for 0.4s and got 0.42s: the writer did as it was told.
+check("the narration is asked for one gap length, and the same one every time", () => {
+  // Measured against the reference voiceover: its pauses have a median of
+  // 0.40s and a spread of 0.11s — every pause in three minutes is the same
+  // pause. Ours had a median of 0.47s and a spread of 0.55s, which is what
+  // a listener hears as inconsistent. The size was never the fault; the
+  // spread was, and "at least a second, prefer one and a half" is a gap
+  // nobody is counting.
   const rules = narrationRules("Khmer", 15, 180).join("\n");
-  assert.match(rules, /at least a second of silence between one line and the next/i);
-  assert.ok(!/at least 0\.4s between/.test(rules), "the old 0.4s floor is still there");
+  assert.match(rules, /four tenths of a second/i, "no gap length is given");
+  assert.match(rules, /the same four tenths every time/i, "evenness is not asked for");
+  assert.ok(
+    !/at least a second of silence/i.test(rules),
+    "the rule that made the pauses ragged is back",
+  );
+  // The two rules used to contradict each other: one sized a line as "the
+  // gap to the next line, less half a second", the other demanded a second.
+  // A writer cannot obey both, and the one it obeyed was the loud one.
+  assert.ok(
+    !/less half a second/.test(rules) || /less four tenths of a second/.test(rules),
+    "the line-length rule and the gap rule disagree about the gap",
+  );
   // And the line count must not contradict it. 180/9 is about 20 lines; a
   // lesson of 7 cards needs 29, and the old wording made the writer choose
   // the count and pay for it out of the gaps.

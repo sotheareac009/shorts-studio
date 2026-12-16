@@ -29,19 +29,22 @@ import type { StyleName } from "./run.ts";
 /**
  * How far over the asked length a film may run.
  *
- * It used to be a few per cent either way, which made the length a wall. A
- * three-minute lesson measured afterwards showed what the wall costs: 29
- * spoken lines over 180 seconds, with a **median of 0.42 seconds of silence
- * between one line ending and the next beginning** and 17.2 seconds of
- * silence in the whole film. The narration had nowhere to breathe, so the
- * voice model's own variation between lines — it read that film anywhere from
- * 10.0 to 17.9 characters a second — arrived with no pause in between to
- * reset against, and the lesson lurched.
+ * It used to be a few per cent either way, which made the length a wall, and
+ * a lesson cut to a hard 180 seconds lurched. That much still holds: a film
+ * with no slack in it has to buy every long take out of the next pause, and
+ * the pauses come out ragged.
  *
- * A fifth is what that film needed: the same steps, the same content, the
- * holds and the gaps a fifth longer. A viewer cannot tell a 180-second video
- * from a 215-second one, and can hear the difference between a lesson that
- * breathes and one that does not.
+ * What the slack is *for* has been corrected. It was first written to pay
+ * for a second of silence between lines, on the reasoning that the lurching
+ * came from gaps of 0.42s being too short. Measuring the reference
+ * voiceover killed that: its gaps are 0.40s and it is the steadiest reading
+ * in the room. The lurch came from the voice itself running 10.0 to 17.9
+ * characters a second, which no amount of padding fixes.
+ *
+ * So the fifth stays, and it buys the holds, the question gaps, and enough
+ * room that no take ever has to be played fast to fit. It does not buy
+ * longer pauses — see the gap rule in voice.ts, which now asks for four
+ * tenths of a second and the same four tenths every time.
  */
 export const HEADROOM = 0.2;
 
@@ -72,12 +75,12 @@ export function lengthFloor(style: StyleName, seconds: number): string[] {
     ``,
     `**${seconds} is a floor, not a wall.** Anything from ${seconds} to ${ceiling}`,
     `seconds is right, and nearer ${ceiling} is better than cramming the content`,
-    `into ${seconds}. A voice is laid over this film afterwards, line by line, and`,
-    `it needs about a second of silence between one line and the next to sound`,
-    `like a teacher rather than a reader. A lesson cut to a hard ${seconds} came`,
-    `back with 0.42 seconds between lines and no room anywhere to breathe —`,
-    `that is what the extra seconds are for. Do not spend them on more steps:`,
-    `spend them on the holds and the gaps the step count already asks for.`,
+    `into ${seconds}. A voice is laid over this film afterwards, line by line,`,
+    `and every take has to fit the room the picture leaves it without being`,
+    `played fast — a sped-up line is the one thing a listener hears straight`,
+    `away. The extra seconds are that room. Do not spend them on more steps,`,
+    `and do not spend them on longer pauses: spend them on the holds and the`,
+    `question gaps the step count already asks for.`,
     ``,
     `**Check the length before you render.** The page says how long it is in`,
     `\`window.VIDEO.duration\` and the renderer believes that number, so a page`,

@@ -319,6 +319,42 @@ Everything that decides *what will be typed* lives in `server/social/plan.ts`
 and is tested; `facebook.ts` and `tiktok.ts` only type it. That line is
 deliberate: the browser half cannot be tested without somebody's real account.
 
+## How the narration is judged
+
+"The voice sounds inconsistent" is not something anyone can act on, and three
+goes at the explainer's narration were each argued from one person's ear.
+`server/explainer/measure.ts` ends that:
+
+```
+tsx server/explainer/measure.ts data/explainers/<id>.mp4
+```
+
+It reports the pauses and compares them against a real voiceover picked out
+as the thing to sound like. The surprise was which number mattered:
+
+|                  | reference | ours |
+|------------------|-----------|------|
+| pause, median    | 0.40s     | 0.47s |
+| pause, spread    | **0.11s** | **0.55s** |
+| longest pause    | 0.76s     | 1.89s |
+| pauses over 0.7s | 1 in 67   | 13 in 29 |
+| talking          | 86%       | 70% |
+
+The median was fine. *Every pause being a different length* is what a listener
+hears as unsteady. The narration rules had been sent the wrong way by reading
+a 0.42s median as too short and asking for "at least a second, and prefer a
+second and a half" — a gap nobody counts, which is how one film ended up with
+pauses from 0.19s to 1.89s. They now ask for four tenths of a second and the
+same four tenths every time.
+
+Speed is deliberately **not** copied from the reference. Transcribed, it is
+English read at 19.4 characters a second; this app's English voice reads at
+about 14 and its Khmer at about 15, and those numbers are not comparable.
+Writing to a stranger's rate would only force takes to be played fast to fit.
+What is worth copying is how steady it is — 2.1 characters a second of
+variation across 43 phrases — and that is bought in the voice, by rolling a
+take again when it comes back off the pace.
+
 ## Khmer
 
 - The script model returns each line already cut into caption-sized `chunks`.
