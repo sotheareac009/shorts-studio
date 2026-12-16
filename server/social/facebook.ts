@@ -117,7 +117,7 @@ export async function postToFacebook(job: Posting): Promise<{ note: string; sure
   // a word, which is indistinguishable from having posted.
   const publish = await buttonSaying(page, "publishing", PUBLISH, {
     timeout: 20_000,
-    prefer: "last",
+    prefer: "lowest",
   });
   await untilOn(page, publish, 120_000);
 
@@ -129,7 +129,7 @@ export async function postToFacebook(job: Posting): Promise<{ note: string; sure
     .filter({ hasText: /^\s*(Publish|Share|Schedule|Schedule reel)\s*$/i })
     .count()
     .catch(() => 0);
-  if (alike > 1) say(`${alike} buttons here wear that word; taking the one in the footer.`);
+  if (alike > 1) say(`${alike} things here wear that word; taking the lowest, which is the footer.`);
 
   await pressFirmly(page, publish, "publishing", say);
 
@@ -310,11 +310,17 @@ export async function untilOn(page: Page, button: Locator, timeout: number): Pro
 /**
  * Walk the composer to its last step.
  *
- * Create → Edit → Share, and the number of steps is not something to count
- * on: Facebook adds and removes them. So this looks for the button that
- * publishes, and presses Next when it cannot find one, up to four times —
- * enough for any wizard this has seen, and a bound so a page it does not
- * understand stops rather than pressing Next forever.
+ * Arrival is **the absence of a Next button**, and that is the whole lesson
+ * of this function. It used to be "a button saying Publish or Share has
+ * appeared" — but the step strip at the top of the composer reads
+ * "Create · Edit · Share" on every step, including the first. So on the
+ * Create step the hunt found the word "Share", decided it had arrived,
+ * returned without pressing anything, and the publishing step then clicked
+ * a step label three different ways. The log gave it away by having no
+ * "Next…" line in it at all.
+ *
+ * Next, by contrast, means exactly one thing: there is a step after this
+ * one. When it is gone, this is the last step.
  */
 export async function toTheEnd(
   page: Page,
@@ -324,26 +330,17 @@ export async function toTheEnd(
   const here = "going on to the last step";
   for (let step = 0; step < 4; step += 1) {
     if (signal.aborted) throw new Error("Stopped.");
-    const there = await buttonSaying(page, here, PUBLISH, {
-      timeout: 2_500,
-      needed: false,
-      prefer: "last",
-    });
-    // Found, but deliberately not kept: choosing a schedule renames this
-    // button, so it is looked for again after that, not before.
-    if (there) return;
-
-    const next = await buttonSaying(page, here, NEXT, { timeout: 2_500, needed: false });
-    if (!next) break;
+    const next = await buttonSaying(page, here, NEXT, { timeout: 3_000, needed: false });
+    if (!next) return;
     await untilOn(page, next, 120_000);
 
+    // Not pressFirmly: Next stays on screen from one step to the next, so
+    // "it went away" is the wrong question to ask of it. What changed is.
     const before = await shape(page);
     await next.click();
     say("Next…");
     await page.waitForTimeout(2_500);
     if ((await shape(page)) === before) {
-      // Pressing it did nothing at all. Pressing it three more times will
-      // also do nothing, and the failure would then name the wrong step.
       throw new StepFailed(
         here,
         "a Next button that moves the composer on",
@@ -353,9 +350,12 @@ export async function toTheEnd(
     }
   }
 
-  // One last look, with real waiting this time, so the failure names the
-  // publish button rather than whichever step it gave up on.
-  await buttonSaying(page, here, PUBLISH, { timeout: 20_000, prefer: "last" });
+  throw new StepFailed(
+    here,
+    "a composer that runs out of steps",
+    ["pressed Next four times and there was still another one"],
+    await shoot(page, "facebook-endless"),
+  );
 }
 
 /**

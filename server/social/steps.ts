@@ -349,17 +349,19 @@ export async function waitForPosted(
  * shows, whitespace tidied, is the word. An icon shows nothing and is out.
  */
 /**
- * How to hunt, when the same word is on two buttons.
+ * How to hunt, when the same word is on more than one button.
  *
- * `prefer: "last"` is for a page's bottom bar: the action that finishes a
- * form is at the end of it, and the word on it is often also the word on a
- * setting further up. Facebook's Share step has "Share now" and "Schedule"
- * as choices in a Scheduling options strip, and then the button that
- * actually does it in the footer underneath.
+ * `prefer: "lowest"` means lowest *on the screen*, and it is for a page's
+ * bottom bar: the thing that finishes a form sits at the foot of it, while
+ * the same word above is a label or a setting. Facebook's composer wears
+ * "Share" twice over — once in the step strip at the top, which reads
+ * "Create · Edit · Share" on every step, and once on the button in the
+ * footer that actually posts. Position tells them apart; order in the page
+ * does not, and neither does anything the markup says.
  */
 interface Hunt {
   timeout?: number;
-  prefer?: "first" | "last";
+  prefer?: "first" | "lowest";
 }
 
 export async function buttonSaying(
@@ -388,14 +390,16 @@ export async function buttonSaying(
         .locator('[role="button"], button')
         .filter({ hasText: new RegExp(`^\\s*${plain}\\s*$`, "i") });
       const many = await buttons.count().catch(() => 0);
-      const order =
-        prefer === "last"
-          ? [...Array(many).keys()].reverse()
-          : [...Array(many).keys()];
-      for (const i of order) {
+      let lowest: { one: Locator; y: number } | undefined;
+      for (let i = 0; i < many; i += 1) {
         const one = buttons.nth(i);
-        if (await one.isVisible({ timeout: 200 }).catch(() => false)) return one;
+        if (!(await one.isVisible({ timeout: 200 }).catch(() => false))) continue;
+        if (prefer === "first") return one;
+        const box = await one.boundingBox().catch(() => null);
+        const y = box?.y ?? -1;
+        if (!lowest || y > lowest.y) lowest = { one, y };
       }
+      if (lowest) return lowest.one;
     }
     if (Date.now() >= until) {
       if (!needed) return null;

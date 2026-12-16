@@ -237,11 +237,18 @@ in view:
   "Save as draft" — and not the footer action underneath it. Pressing a
   choice that is already chosen does nothing, says nothing, and reads as
   having published.
-- By what the button shows, taking the **last** match, and waiting for it to
-  be pressable: the footer. An action that finishes a form is at the end of
-  the page, and `aria-disabled` is dropped from it when the site is ready —
-  a greyed-out Share swallows a click in silence, which is
-  indistinguishable from having posted. An icon shows nothing and is out; a wrapper
+- By what the button shows, taking the one **lowest on the screen**, and
+  waiting for it to be pressable: the footer. The thing that finishes a form
+  sits at the foot of the page; the same word above it is a label or a
+  setting. Order in the markup does not tell them apart and neither does
+  anything else the page says — only position does.
+
+Arrival at the last step is **the absence of a Next button**, never the
+appearance of a word like "Share". The step strip reads "Create · Edit ·
+Share" on every step, so looking for that word meant deciding, on the first
+step, that there was nowhere left to go — and then pressing a step label
+three different ways. Next means exactly one thing: there is a step after
+this one. An icon shows nothing and is out; a wrapper
   around the word is still the button.
 
 A press that changes nothing on the page is also treated as a failure there
