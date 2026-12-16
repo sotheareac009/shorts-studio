@@ -212,13 +212,42 @@ export async function attachVideo(page: Page, filePath: string): Promise<void> {
   }
 }
 
-/** The button that leaves the step being looked at. */
+/**
+ * The button that leaves the step being looked at.
+ *
+ * By its *visible word*, not its accessible name — and that distinction is
+ * the whole of this list. The Thumbnail card has a pair of arrows for
+ * walking through suggested frames, and they are called "Next" and
+ * "Previous" too, by `aria-label`, with no text in them. They come first in
+ * the page. So a hunt by name pressed a thumbnail arrow four times, said
+ * "Next…" four times, and never left the first step.
+ *
+ * An icon has no text, so `:text-is` cannot match one; and the footer button
+ * says Next in so many words, because people have to read it.
+ */
+const NEXT = [
+  'div[role="button"]:text-is("Next")',
+  '[role="button"]:text-is("Next")',
+  'button:text-is("Next")',
+  // Last, and tied to the other button in the footer, so a bare aria-label
+  // somewhere up the page cannot win it.
+  '[role="button"][aria-label="Next"]:near(:text-is("Cancel"))',
+];
+
 async function onward(page: Page) {
-  return find(page, "going on to the last step", "the Next button", [
-    "role=button[name=/^next$/i]",
-    'div[role="button"]:has-text("Next")',
-    'button:has-text("Next")',
-  ]);
+  return find(page, "going on to the last step", "the Next button", NEXT);
+}
+
+/**
+ * Enough of the page to tell whether pressing something changed anything.
+ *
+ * Used one way only: if this is *identical* after a press, the press did
+ * nothing, which is certain. A difference proves nothing in particular, and
+ * is not treated as though it did.
+ */
+async function shape(page: Page): Promise<string> {
+  const text = await page.locator("body").innerText().catch(() => "");
+  return `${text.length}:${text.slice(0, 400)}`;
 }
 
 /**
@@ -251,10 +280,14 @@ async function untilOn(page: Page, button: Locator, timeout: number): Promise<vo
 
 /** The button that actually posts, once there is nowhere further to go. */
 const PUBLISH = [
+  // Visible words first, for the reason given on NEXT.
+  '[role="button"]:text-is("Publish")',
+  '[role="button"]:text-is("Schedule reel")',
+  '[role="button"]:text-is("Schedule")',
+  '[role="button"]:text-is("Share now")',
+  'button:text-is("Publish")',
   'div[role="button"]:has-text("Schedule reel")',
   "role=button[name=/^(publish|share now|schedule( reel| post)?)$/i]",
-  'div[role="button"]:has-text("Publish")',
-  'button:has-text("Publish")',
 ];
 
 /**
@@ -276,16 +309,24 @@ export async function toTheEnd(
     const there = await maybe(page, PUBLISH, 2_500);
     if (there) return there;
 
-    const next = await maybe(
-      page,
-      ["role=button[name=/^next$/i]", 'div[role="button"]:has-text("Next")'],
-      2_500,
-    );
+    const next = await maybe(page, NEXT, 2_500);
     if (!next) break;
     await untilOn(page, next, 120_000);
+
+    const before = await shape(page);
     await next.click();
     say("Next…");
-    await page.waitForTimeout(2_000);
+    await page.waitForTimeout(2_500);
+    if ((await shape(page)) === before) {
+      // Pressing it did nothing at all. Pressing it three more times will
+      // also do nothing, and the failure would then name the wrong step.
+      throw new StepFailed(
+        "going on to the last step",
+        "a Next button that moves the composer on",
+        [...NEXT, "it was pressed and the page did not change — probably the wrong Next"],
+        await shoot(page, "facebook-stuck"),
+      );
+    }
   }
 
   // One last look, with real waiting this time, so the failure names the

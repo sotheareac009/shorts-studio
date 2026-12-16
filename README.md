@@ -221,6 +221,17 @@ scheduling and the button that publishes are on the last, so the composer is
 walked forward until a publish button appears rather than to a counted number
 of steps.
 
+Buttons are hunted by their **visible word** before their accessible name,
+and the Next button is why. The Thumbnail card has arrows for walking
+through suggested frames; they are labelled "Next" and "Previous", carry no
+text, and come before the footer in the page. A hunt by name pressed a
+thumbnail arrow four times and never left the first step. An icon has no text
+to match, and a button people have to read does.
+
+A press that changes nothing on the page is also treated as a failure there
+and then, rather than repeated — the first run blamed the publish button for
+a Next that was never the right Next.
+
 **Pressing Post is not always the last press.** TikTok runs a copyright and
 content check for about ten minutes after an upload, and pressing Post while
 it is still going puts up "Continue to post?" — Cancel, or Post now. Facebook
