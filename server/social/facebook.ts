@@ -18,6 +18,7 @@ import {
   buttonSaying,
   find,
   looksSignedOut,
+  pressFirmly,
   settle,
   shoot,
   StepFailed,
@@ -119,30 +120,22 @@ export async function postToFacebook(job: Posting): Promise<{ note: string; sure
     prefer: "last",
   });
   await untilOn(page, publish, 120_000);
-  const before = await shape(page);
-  await publish.click();
 
-  // Ten seconds of a page that has not changed by one character means the
-  // press did nothing. Saying so here is worth more than two minutes of
-  // waiting and a shrug.
-  for (let waited = 0; waited < 10; waited += 1) {
-    await page.waitForTimeout(1_000);
-    if ((await shape(page)) !== before) break;
-    if (waited === 9) {
-      throw new StepFailed(
-        "publishing",
-        "a publish button that does something when pressed",
-        [...PUBLISH, "it was pressed and the page did not change at all"],
-        await shoot(page, "facebook-dead-publish"),
-      );
-    }
-  }
+  // Which one it settled on, out loud. Several things on this step wear the
+  // same word, and when a press does nothing this is the first question
+  // worth being able to answer without another round trip.
+  const alike = await page
+    .locator('[role="button"], button')
+    .filter({ hasText: /^\s*(Publish|Share|Schedule|Schedule reel)\s*$/i })
+    .count()
+    .catch(() => 0);
+  if (alike > 1) say(`${alike} buttons here wear that word; taking the one in the footer.`);
 
-  // Business Suite interrupts publishing with its own boxes — a music or
-  // copyright warning, a "publish anyway?" — and an unanswered one looks
-  // exactly like a finished post from here. They are answered, going ahead;
-  // CONFIRM_WORDS in plan.ts is the whole list of what may be pressed.
-  step("waiting for Facebook to confirm");
+  await pressFirmly(page, publish, "publishing", say);
+
+  // Facebook's word for it, not the person's — nobody is being asked
+  // anything here.
+  step("waiting for Facebook to say it posted");
   const ok = await waitForPosted(
     page,
     [
@@ -161,8 +154,8 @@ export async function postToFacebook(job: Posting): Promise<{ note: string; sure
     return {
       sure: false,
       note: shot
-        ? "Pressed publish, but Facebook never confirmed it — check the Page, and the picture below."
-        : "Pressed publish, but Facebook never confirmed it — check the Page.",
+        ? "It took the press, but Facebook never said the reel went up — check the Page, and the picture below."
+        : "It took the press, but Facebook never said the reel went up — check the Page.",
     };
   }
   return { sure: true, note: job.at ? "Scheduled on Facebook." : "Published to Facebook." };

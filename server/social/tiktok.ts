@@ -21,6 +21,7 @@ import {
   shoot,
   StepFailed,
   pasteInto,
+  pressFirmly,
   waitForPosted,
 } from "./steps.ts";
 
@@ -118,13 +119,16 @@ export async function postToTikTok(job: Posting): Promise<{ note: string; sure: 
     'button:has-text("Post")',
     'role=button[name=/^(post|schedule)$/i]',
   ]);
-  await post.click();
+  // The same firm press Facebook needed: a click that lands and does
+  // nothing looks exactly like having posted.
+  await pressFirmly(page, post, "posting", say);
 
   // Pressing Post is often not the last press: TikTok's content check runs
   // for about ten minutes after an upload, and pressing Post while it is
   // still going puts up "Continue to post?". That question is answered here,
   // going ahead — see CONFIRM_WORDS in plan.ts for what may be pressed.
-  step("waiting for TikTok to confirm");
+  // TikTok's word for it, not the person's — nobody is being asked anything.
+  step("waiting for TikTok to say it posted");
   const ok = await waitForPosted(
     page,
     [
@@ -146,8 +150,8 @@ export async function postToTikTok(job: Posting): Promise<{ note: string; sure: 
     return {
       sure: false,
       note: shot
-        ? "Pressed post, but TikTok never confirmed it — check the account, and the picture below."
-        : "Pressed post, but TikTok never confirmed it — check the account.",
+        ? "It took the press, but TikTok never said the video went up — check the account, and the picture below."
+        : "It took the press, but TikTok never said the video went up — check the account.",
     };
   }
   return { sure: true, note: job.at ? "Scheduled on TikTok." : "Posted to TikTok." };

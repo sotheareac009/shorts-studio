@@ -409,3 +409,89 @@ export async function buttonSaying(
     await page.waitForTimeout(400);
   }
 }
+
+/**
+ * Press something, and be sure it was actually pressed.
+ *
+ * A click that lands on the right element and does nothing is the worst
+ * failure here, because from the outside it is identical to success: the run
+ * says "pressed publish", the site says nothing, and the reel is still
+ * sitting in the composer. It happened on Facebook's Share button and cost
+ * three rounds of guessing at selectors that were right all along.
+ *
+ * So pressing is no longer one click and a hope. A `div` with `role=button`
+ * is activated with Enter or Space by anyone using a keyboard, and sites
+ * bind that separately from a click — when one does nothing, the other is
+ * the same button's other half. Each way gets a long look at whether
+ * anything moved before the next is tried, so a slow publish is never
+ * pressed twice.
+ *
+ * "Something moved" is deliberately generous: gone, disabled, a new dialog,
+ * a new address. Any of those means the site took it, and none of them can
+ * happen on their own.
+ */
+export async function pressFirmly(
+  page: Page,
+  button: Locator,
+  step: string,
+  say: (line: string) => void,
+): Promise<void> {
+  const what = (((await button.innerText().catch(() => "")) || "it").trim().split("\n")[0] ?? "it").trim();
+  const dialogs = () =>
+    page.locator('[role="dialog"]:visible, [role="alertdialog"]:visible').count().catch(() => 0);
+  const wereOpen = await dialogs();
+  const wasAt = page.url();
+  await button.scrollIntoViewIfNeeded().catch(() => {});
+
+  const moved = async (): Promise<string | null> => {
+    if (!(await button.isVisible({ timeout: 250 }).catch(() => false))) return "it went away";
+    if (page.url() !== wasAt) return "the page moved on";
+    if ((await button.getAttribute("aria-disabled").catch(() => null)) === "true") {
+      return "it greyed itself out";
+    }
+    if ((await dialogs()) > wereOpen) return "it asked something";
+    return null;
+  };
+
+  const ways: { how: string; press: () => Promise<void>; wait: number }[] = [
+    { how: "Pressed", press: () => button.click({ timeout: 15_000 }), wait: 20_000 },
+    {
+      how: "Pressed Enter on",
+      press: async () => {
+        await button.focus();
+        await page.keyboard.press("Enter");
+      },
+      wait: 12_000,
+    },
+    {
+      how: "Pressed Space on",
+      press: async () => {
+        await button.focus();
+        await page.keyboard.press("Space");
+      },
+      wait: 12_000,
+    },
+  ];
+
+  for (const { how, press, wait } of ways) {
+    await press().catch(() => {});
+    const until = Date.now() + wait;
+    for (;;) {
+      const sign = await moved();
+      if (sign) {
+        say(`${how} “${what}” — ${sign}.`);
+        return;
+      }
+      if (Date.now() >= until) break;
+      await page.waitForTimeout(500);
+    }
+    say(`${how} “${what}” and nothing happened.`);
+  }
+
+  throw new StepFailed(
+    step,
+    `a “${what}” button that does anything when pressed`,
+    ["clicked it", "pressed Enter on it", "pressed Space on it", "none of the three moved the page"],
+    await shoot(page, `${step}-nothing-happened`),
+  );
+}

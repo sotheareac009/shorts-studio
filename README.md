@@ -248,6 +248,20 @@ A press that changes nothing on the page is also treated as a failure there
 and then, rather than repeated — the first run blamed the publish button for
 a Next that was never the right Next.
 
+**A press is not finished until something moves.** A click that lands on the
+right element and does nothing is the worst failure here: from the outside it
+is identical to success — the run says it pressed publish, the site says
+nothing, and the reel is still in the composer. So `pressFirmly` clicks, and
+if nothing has moved it presses Enter, then Space: a `div` with `role=button`
+is activated by those too, and sites bind them separately from a click. Each
+way gets a long look first, so a slow publish is never pressed twice.
+"Something moved" means gone, greyed out, a new dialog or a new address —
+generous on purpose, since none of those happen on their own. Three dead
+presses is a failure with a picture, not a shrug.
+
+Nothing waits on the person. "Waiting for Facebook to say it posted" is the
+site being watched, not a confirmation being asked for.
+
 **Pressing Post is not always the last press.** TikTok runs a copyright and
 content check for about ten minutes after an upload, and pressing Post while
 it is still going puts up "Continue to post?" — Cancel, or Post now. Facebook
