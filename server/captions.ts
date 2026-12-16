@@ -17,11 +17,51 @@ import { FRAME_H, FRAME_W } from "./images.ts";
 export type CaptionStyle = "pop" | "minimal" | "boxed";
 export type CaptionPosition = "middle" | "bottom";
 
+export interface CaptionColours {
+  /** The spoken word, as #RRGGBB. */
+  highlight?: string;
+  /** Every other word in the group, as #RRGGBB. */
+  text?: string;
+}
+
+/**
+ * `#RRGGBB` as ASS writes colours, which is `&HAABBGGRR` — alpha first and the
+ * channels backwards. Anything unparseable falls back rather than throwing: a
+ * bad colour in the interface should not fail a render that has already cost
+ * minutes of voice.
+ */
+export function assColour(hex: string | undefined, fallback: string): string {
+  const match = /^#?([0-9a-f]{6})$/i.exec((hex ?? "").trim());
+  if (!match) return fallback;
+  const [r, g, b] = [0, 2, 4].map((i) => match[1].slice(i, i + 2).toUpperCase());
+  return `&H00${b}${g}${r}`;
+}
+
 export interface Cue {
   start: number;
   end: number;
   text: string;
+  /**
+   * Whether a real space goes in front of this piece on screen.
+   *
+   * Khmer runs its words together and uses a space only between phrases, so
+   * joining every piece with a space — which is what this did at first —
+   * writes the sentence wrongly and looks like broken Khmer to anyone who
+   * reads it. Where the original has no space, the pieces are glued with a
+   * zero-width space instead: nothing is drawn, but the line can still break
+   * there if it has to.
+   */
+  space: boolean;
 }
+
+/** One piece of narration, and whether a space precedes it. */
+export interface Piece {
+  text: string;
+  space: boolean;
+}
+
+/** Invisible, but a legal line-break opportunity. */
+export const GLUE = "\u200b";
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
@@ -32,7 +72,21 @@ export function graphemes(text: string): number {
 }
 
 /** Shortest time a caption may hold, so a one-word chunk is still readable. */
-const MIN_CUE = 0.38;
+/**
+ * The shortest a cue may be before it is merged into the one before it.
+ *
+ * 0.38s was right when a cue was a phrase of one to three words. It is
+ * catastrophic now that a cue is a single word: a Khmer word takes about
+ * 0.2 seconds to say, so every one of them fell under the limit and was
+ * glued to its neighbour — a twenty-word scene collapsed into two cues
+ * holding the whole sentence, which the width guard then condensed to a
+ * quarter of its proper width. That is the crushed, unreadable line.
+ *
+ * In the pop style nothing flashes at 0.14s anyway: the group of words stays
+ * on screen for its whole span and only the yellow moves between them, which
+ * is the entire point of highlighting word by word.
+ */
+const MIN_CUE = 0.14;
 
 /**
  * Lay a scene's chunks across the time its narration actually takes.
@@ -41,20 +95,23 @@ const MIN_CUE = 0.38;
  * "តាមដងផ្លូវបុរាណ" are not spoken for the same length of time, and even
  * spacing visibly drifts out of sync by the end of a long scene.
  */
-export function timeChunks(chunks: string[], start: number, duration: number): Cue[] {
-  const pieces = chunks.map((c) => c.trim()).filter(Boolean);
+export function timeChunks(input: Piece[] | string[], start: number, duration: number): Cue[] {
+  const pieces: Piece[] = input
+    .map((p) => (typeof p === "string" ? { text: p, space: true } : p))
+    .map((p) => ({ ...p, text: p.text.trim() }))
+    .filter((p) => p.text);
   if (pieces.length === 0) return [];
 
-  const weights = pieces.map((p) => Math.max(1, graphemes(p)));
+  const weights = pieces.map((p) => Math.max(1, graphemes(p.text)));
   const total = weights.reduce((a, b) => a + b, 0);
 
   const cues: Cue[] = [];
   let at = start;
-  pieces.forEach((text, i) => {
+  pieces.forEach((piece, i) => {
     const last = i === pieces.length - 1;
     const span = last ? start + duration - at : (duration * weights[i]) / total;
     const end = last ? start + duration : at + span;
-    cues.push({ start: at, end, text });
+    cues.push({ start: at, end, text: piece.text, space: piece.space });
     at = end;
   });
 
@@ -64,7 +121,7 @@ export function timeChunks(chunks: string[], start: number, duration: number): C
     const previous = merged[merged.length - 1];
     if (previous && cue.end - cue.start < MIN_CUE) {
       previous.end = cue.end;
-      previous.text = `${previous.text} ${cue.text}`;
+      previous.text = `${previous.text}${cue.space ? " " : GLUE}${cue.text}`;
     } else {
       merged.push({ ...cue });
     }
@@ -81,50 +138,128 @@ export function timeChunks(chunks: string[], start: number, duration: number): C
  * is thrown away in favour of cutting the text mechanically.
  */
 export function chunksFor(text: string, chunks: string[] | undefined): string[] {
+  // Khmer is cut by ICU's dictionary, and the script's own chunks are not
+  // consulted at all.
+  //
+  // They were, and it produced the worst captions yet. The model writes them
+  // only sometimes — a fourteen-scene script came back with none — and the
+  // fallback then cut the line every nine clusters, blind to where words end:
+  //
+  //   នេះគឺជាអាចម៍ដាយណូ | ស័រពិតៗ។ វាវែ | ងជាងសាមសិបសង់ | ទីម៉ែត្រវែងជាងបន្ទា
+  //
+  // Half of those are not words. ICU knows the same line as នេះ · គឺជា ·
+  // អាចម៍ · ដាយណូស័រ · ពិត · វា · វែង · ជាង · សាមសិប · សង់ទីម៉ែត្រ ·
+  // បន្ទាត់, which is what a reader expects to see light up. A dictionary
+  // beats a guess every time, so the guess is gone.
+  if (/[\u1780-\u17FF]/.test(text)) return intoWords(text);
+
   const covered = (chunks ?? []).reduce((n, c) => n + graphemes(c), 0);
   if (chunks && chunks.length > 0 && covered >= graphemes(text) * 0.7) return chunks;
 
-  // Latin text splits on spaces; Khmer has none, so it is cut by length.
-  if (/\s/.test(text.trim()) && /[A-Za-z]/.test(text)) {
-    const words = text.split(/\s+/).filter(Boolean);
-    const out: string[] = [];
-    for (let i = 0; i < words.length; i += 2) out.push(words.slice(i, i + 2).join(" "));
-    return out;
-  }
-  const units = [...segmenter.segment(text)].map((s) => s.segment);
-  const out: string[] = [];
-  for (let i = 0; i < units.length; i += 9) out.push(units.slice(i, i + 9).join(""));
-  return out.filter((s) => s.trim());
+  // Latin has spaces, so its words are not in doubt.
+  const words = text.split(/\s+/).filter(Boolean);
+  if (words.length) return words;
+  return [text];
 }
 
 /**
- * Group cues into the lines that appear on screen together.
+ * Groups for the pop style: 2–4 words, never wider than the reference allows.
  *
- * "Pop + highlight" shows a short phrase and colours the word being spoken,
- * which needs the neighbouring words present — one word alone has nothing to
- * highlight against. A line ends when it is long enough to read, or when the
- * clock jumps, which is how a scene boundary shows up here: cues inside a
- * scene are laid end to end, so any gap at all means a new scene, and a line
- * must never span two.
+ * Width is estimated from the measured 55.6 px per Khmer cluster rather than
+ * counted in characters, because a group of four short words and one of four
+ * long ones are not the same size on screen, and the reference never lets a
+ * group exceed about 600 px or wrap to two lines.
  */
-function intoLines(cues: Cue[], maxCues = 3, maxGraphemes = 20): Cue[][] {
-  const lines: Cue[][] = [];
-  let line: Cue[] = [];
-  let size = 0;
+function intoGroups(cues: Cue[]): Cue[][] {
+  const groups: Cue[][] = [];
+  let group: Cue[] = [];
+  let width = 0;
   for (const cue of cues) {
-    const previous = line[line.length - 1];
+    const previous = group[group.length - 1];
+    const cueWidth = graphemes(cue.text) * POP.pxPerGrapheme;
     const newScene = !!previous && cue.start - previous.end > 0.001;
-    const full = line.length >= maxCues || size + graphemes(cue.text) > maxGraphemes;
+    const full =
+      group.length >= POP.maxWords ||
+      (group.length >= POP.minWords && width + cueWidth > POP.maxWidth) ||
+      // Never past the edge of the picture, whatever the word count.
+      (group.length >= 1 && width + cueWidth > POP.hardWidth);
     if (previous && (newScene || full)) {
-      lines.push(line);
-      line = [];
-      size = 0;
+      groups.push(group);
+      group = [];
+      width = 0;
     }
-    line.push(cue);
-    size += graphemes(cue.text);
+    group.push(cue);
+    width += cueWidth;
   }
-  if (line.length) lines.push(line);
-  return lines;
+  if (group.length) groups.push(group);
+  return groups;
+}
+
+/**
+ * The caption pieces of a line, each marked with whether a space precedes it.
+ *
+ * The chunks the script model returns drop punctuation and spacing, so the
+ * spacing is recovered by walking the original text: whatever was skipped
+ * between one piece and the next says whether the writer put a space there.
+ */
+/**
+ * One word at a time, for Khmer.
+ *
+ * The script writes caption pieces, and for Khmer it writes them badly: it
+ * has no reliable sense of where a word ends, so pieces arrive as
+ * "មួយគីឡូម៉ែត្រគូប។" — seventeen clusters and four words in one highlight.
+ * The point of highlighting as the voice speaks is that one word lights up at
+ * a time, so the pieces are cut again here.
+ *
+ * ICU's Khmer dictionary does the cutting, through Intl.Segmenter: it knows
+ * that "មួយគីឡូម៉ែត្រគូប" is មួយ · គីឡូម៉ែត្រ · គូប, which no amount of
+ * counting clusters would ever work out. Punctuation it returns on its own is
+ * put back on the word before it, because "?" is not a word and should not
+ * get a highlight of its own.
+ */
+const words = new Intl.Segmenter("km", { granularity: "word" });
+
+export function intoWords(piece: string): string[] {
+  if (!/[\u1780-\u17FF]/.test(piece)) return [piece];
+  const out: string[] = [];
+  for (const { segment } of words.segment(piece)) {
+    if (!segment) continue;
+    // A run with no letters in it — a comma, a khan, a space — belongs to
+    // whatever came before rather than standing on its own.
+    const letters = /[\u1780-\u17A2\u17DC\u17E0-\u17E9A-Za-z0-9]/.test(segment);
+    if (!letters && out.length) out[out.length - 1] += segment;
+    else if (letters || out.length === 0) out.push(segment);
+  }
+  // Trailing spaces came in with the punctuation; the word itself is what is
+  // shown and measured.
+  const kept = out.map((w) => w.trim()).filter(Boolean);
+  if (!kept.length) return [piece];
+
+  // Nothing is merged by length here, and the attempt is worth recording: a
+  // rule that glued any one-cluster piece onto the word before it looked
+  // reasonable and was wrong, because a Khmer cluster is often a whole word —
+  // វា is one cluster and means "it". It produced "ណូស័រពិ | តៗ។ វា". ICU's
+  // boundaries are left exactly as ICU drew them.
+  return kept;
+}
+
+export function piecesFor(text: string, chunks: string[] | undefined): Piece[] {
+  // Each piece the script wrote, cut down to single words.
+  const list = chunksFor(text, chunks).flatMap(intoWords);
+  const pieces: Piece[] = [];
+  let cursor = 0;
+  list.forEach((piece, index) => {
+    const at = text.indexOf(piece, cursor);
+    const between = at >= 0 ? text.slice(cursor, at) : "";
+    if (at >= 0) cursor = at + piece.length;
+    pieces.push({
+      text: piece,
+      // A piece the model reworded cannot be located; fall back to the script
+      // it is written in — Latin needs its spaces, Khmer does not.
+      space: index > 0 && (at >= 0 ? /\s/.test(between) : /^[A-Za-z0-9]/.test(piece)),
+    });
+  });
+  return pieces;
 }
 
 function timestamp(seconds: number, comma: boolean): string {
@@ -139,9 +274,16 @@ function timestamp(seconds: number, comma: boolean): string {
 }
 
 export function toSrt(cues: Cue[]): string {
-  return cues
-    .map((c, i) =>
-      [i + 1, `${timestamp(c.start, true)} --> ${timestamp(c.end, true)}`, c.text, ""].join("\n"),
+  // Grouped, not word by word: a subtitle file is read, and one word per
+  // entry is unreadable in any player.
+  return intoGroups(cues)
+    .map((group, i) =>
+      [
+        i + 1,
+        `${timestamp(group[0].start, true)} --> ${timestamp(group[group.length - 1].end, true)}`,
+        group.map((c, j) => (j === 0 ? c.text : `${c.space ? " " : GLUE}${c.text}`)).join(""),
+        "",
+      ].join("\n"),
     )
     .join("\n");
 }
@@ -167,12 +309,7 @@ interface AssLook {
   bold: 0 | 1;
 }
 
-const LOOKS: Record<CaptionStyle, AssLook> = {
-  // Big, heavy, thick outline: the TikTok default, readable on any picture.
-  pop: {
-    size: 122, outline: 9, shadow: 4, border: 1,
-    primary: "&H00FFFFFF", back: "&H80000000", highlight: "&H0027E0FF", bold: 1,
-  },
+const LOOKS: Record<Exclude<CaptionStyle, "pop">, AssLook> = {
   minimal: {
     size: 96, outline: 5, shadow: 3, border: 1,
     primary: "&H00FFFFFF", back: "&H80000000", highlight: "&H00FFFFFF", bold: 0,
@@ -185,6 +322,83 @@ const LOOKS: Record<CaptionStyle, AssLook> = {
 };
 
 /**
+ * "Pop + highlight", measured off a funshort.app video frame by frame rather
+ * than designed. Every number here came from `reference/funshort_reference.mp4`
+ * (1080×1920, 30 fps) and can be re-derived from it:
+ *
+ *   position      caption ink centred on y = 1501, x centred on 537 ≈ 540
+ *   size          the group `ចំណាយច្រើនជាងអ្វីដែល` is 556 px wide, 83 px tall
+ *   highlight     sampled #FCE401 — a saturated yellow, not the #FFD60A the
+ *                 written brief guessed
+ *   pop           90% → 95.5% → 100% across frames 47–50, so ~110 ms, and it
+ *                 plays once per group, not once per word
+ *
+ * The font is Noto Sans Khmer Black — a static Black instance cut from the
+ * variable font, because libass cannot pick a weight inside one. At the size
+ * that matches the reference's height it is too wide, so it is condensed to
+ * 80%: that lands 557×83 against the reference's 556×83. Kantumruy Pro Bold
+ * condensed to 86% matches the box just as closely (559×81) but is visibly
+ * lighter than the reference, which is why it is not the one used here.
+ */
+const POP = {
+  font: "Noto Sans Khmer Black",
+  size: 134,
+  /** Condensed, to match the reference's proportions. */
+  scaleX: 80,
+  outline: 6.5,
+  shadow: 4,
+  white: "&H00FFFFFF",
+  /** #FCE401 as &HAABBGGRR. */
+  highlight: "&H0001E4FC",
+  outlineColour: "&H00000000",
+  /** A soft dark drop shadow, about 56% opaque. */
+  back: "&H70000000",
+  /**
+   * Where `\pos` is put, which is not where the ink lands: with `\an5` the
+   * position is the line box's centre, and this font's vertical metrics put
+   * the drawn glyphs 8 px above it. Measured against the reference's ink
+   * centre of y = 1501, so this is 1509.
+   */
+  y: 1509,
+  /**
+   * The group enters at 84% and reaches full size in 110 ms.
+   *
+   * Read off the reference frame by frame: 84.7% at the first frame of the
+   * group, then 90.1%, 95.5%, 100% — four frames at 30 fps. An earlier pass
+   * put the start at 90%, having mistaken the second frame for the first.
+   */
+  popScale: 0.84,
+  popMs: 110,
+  /** 2–4 words, and never wider than this. */
+  maxWords: 4,
+  minWords: 2,
+  maxWidth: 600,
+  /**
+   * The width the frame actually allows, which is a different thing from
+   * `maxWidth` above.
+   *
+   * `maxWidth` is a look — the reference keeps its lines short. This is the
+   * edge of the picture: 1080 less a 40 px margin each side, less a margin of
+   * error, because `pxPerGrapheme` is an average and a cluster can run 10%
+   * over it. A group is never allowed past this however few words it holds,
+   * and a single word that cannot fit is condensed until it does. Before this
+   * there was no such limit when a group had fewer than `minWords` in it, so
+   * one long word ran off both edges of the video.
+   */
+  hardWidth: 880,
+  /**
+   * Mean width of one Khmer cluster at this size, for deciding where a group
+   * ends. Measured on the reference's own two groups as rendered here: 558 px
+   * for ten clusters and 509 px for eleven, so 46–56 px depending on the
+   * cluster, and 51 as the average. Both of the reference's groups fit inside
+   * `maxWidth` at this figure, which is the test that matters — an estimate
+   * that split them where the reference does not would be wrong however
+   * precise it looked.
+   */
+  pxPerGrapheme: 51,
+} as const;
+
+/**
  * An .ass subtitle file, which is what gets burned in.
  *
  * `.srt` goes to the viewer as a separate download; `.ass` is what libass
@@ -193,10 +407,101 @@ const LOOKS: Record<CaptionStyle, AssLook> = {
  */
 export function toAss(
   cues: Cue[],
-  options: { style: CaptionStyle; position: CaptionPosition; uppercase: boolean },
+  options: {
+    style: CaptionStyle;
+    position: CaptionPosition;
+    uppercase: boolean;
+    colours?: CaptionColours;
+    /**
+     * Where the pop style's line sits, in frame pixels.
+     *
+     * The shorts put it at the reference's height and nothing should move
+     * it there. A video made by the motion-graphics skill is a different
+     * picture with its own text all over the frame, so its captions go
+     * lower, into a band the skill is told to keep clear.
+     */
+    y?: number;
+  },
 ): string {
+  // The reference's own colours stand in whenever the interface sends none.
+  const highlight = assColour(options.colours?.highlight, POP.highlight);
+  const plain = assColour(options.colours?.text, POP.white);
+  const show = (text: string) => escape(options.uppercase ? upper(text) : text);
+
+  // ── Pop + highlight ────────────────────────────────────────────────────
+  // Its own style line, its own position, its own grouping: everything here
+  // is pinned to the reference video, so it ignores the caption position
+  // control — the reference always sits at the same place.
+  if (options.style === "pop") {
+    const header = [
+      "[Script Info]",
+      "ScriptType: v4.00+",
+      `PlayResX: ${FRAME_W}`,
+      `PlayResY: ${FRAME_H}`,
+      // 2: never wrap. A group is built to fit on one line by construction,
+      // and the reference never shows two.
+      "WrapStyle: 2",
+      "ScaledBorderAndShadow: yes",
+      "YCbCr Matrix: TV.709",
+      "",
+      "[V4+ Styles]",
+      "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour," +
+        " BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle," +
+        " BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+      `Style: Pop,${POP.font},${POP.size},${plain},${highlight},${POP.outlineColour},` +
+        `${POP.back},0,0,0,0,${POP.scaleX},100,0,0,1,${POP.outline},${POP.shadow},5,40,40,0,0`,
+      "",
+      "[Events]",
+      "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+    ];
+
+    // The pop is expressed against the style's own ScaleX, so a condensed
+    // style still starts at 90% of *its* width rather than of 100%.
+    const fromX = Math.round(POP.scaleX * POP.popScale);
+    const fromY = Math.round(100 * POP.popScale);
+    const pop =
+      `\\fscx${fromX}\\fscy${fromY}` +
+      `\\t(0,${POP.popMs},\\fscx${POP.scaleX}\\fscy100)`;
+
+    const body: string[] = [];
+    for (const group of intoGroups(cues)) {
+      // One word can still be wider than the frame on its own, and a word
+      // cannot be broken in half. It is squeezed instead: the same line, a
+      // little narrower, which reads as emphasis rather than as a fault.
+      const wide = group.reduce((n, cue) => n + graphemes(cue.text) * POP.pxPerGrapheme, 0);
+      const squeeze = wide > POP.hardWidth ? POP.hardWidth / wide : 1;
+      const scaleX = Math.round(POP.scaleX * squeeze);
+      const fit = squeeze < 1 ? `\\fscx${scaleX}` : "";
+      group.forEach((active, index) => {
+        const text = group
+          .map((cue, i) => {
+            const glue = i === 0 ? "" : cue.space ? " " : GLUE;
+            // Only the spoken word is yellow; the ones before it go back to
+            // white, which is what makes this different from karaoke fill.
+            const colour = i === index ? highlight : plain;
+            return `${glue}{\\c${colour}}${show(cue.text)}`;
+          })
+          .join("");
+        // The animation belongs to the group, so only its first line carries
+        // it — otherwise every word would re-pop and the line would judder.
+        const enter =
+          index === 0
+            ? squeeze < 1
+              ? `\\fscx${Math.round(scaleX * POP.popScale)}\\fscy${fromY}` +
+                `\\t(0,${POP.popMs},\\fscx${scaleX}\\fscy100)`
+              : pop
+            : fit;
+        body.push(
+          `Dialogue: 0,${timestamp(active.start, false)},${timestamp(active.end, false)},Pop,,0,0,0,,` +
+            `{\\an5\\pos(${FRAME_W / 2},${options.y ?? POP.y})${enter}}${text}`,
+        );
+      });
+    }
+    return [...header, ...body, ""].join("\n");
+  }
+
+  // ── Minimal and boxed: one piece at a time, unchanged ──────────────────
   const look = LOOKS[options.style];
-  // \an5 centres on the point; \an2 sits on the bottom margin.
   const align = options.position === "middle" ? 5 : 2;
   const marginV = options.position === "middle" ? 0 : Math.round(FRAME_H * 0.17);
 
@@ -213,7 +518,8 @@ export function toAss(
     "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour," +
       " Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline," +
       " Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-    `Style: Caption,Kantumruy Pro,${look.size},${look.primary},${look.highlight},&H00101010,${look.back},` +
+    `Style: Caption,Kantumruy Pro,${look.size},${assColour(options.colours?.text, look.primary)},` +
+      `${assColour(options.colours?.highlight, look.highlight)},&H00101010,${look.back},` +
       `${look.bold},0,0,0,100,100,0,0,${look.border},${look.outline},${look.shadow},${align},` +
       `${Math.round(FRAME_W * 0.08)},${Math.round(FRAME_W * 0.08)},${marginV},0`,
     "",
@@ -222,34 +528,19 @@ export function toAss(
   ];
 
   const centred = options.position === "middle" ? `{\\pos(${FRAME_W / 2},${FRAME_H / 2})}` : "";
-  const show = (text: string) => escape(options.uppercase ? upper(text) : text);
-  const event = (cue: Cue, text: string) =>
-    `Dialogue: 0,${timestamp(cue.start, false)},${timestamp(cue.end, false)},Caption,,0,0,0,,${centred}${text}`;
-
-  const body: string[] = [];
-  if (options.style === "pop") {
-    // The phrase stays put and the spoken word lights up inside it: one event
-    // per word, each drawing the whole line. `\r` puts the rest of the line
-    // back to the style's own colour and size.
-    for (const line of intoLines(cues)) {
-      line.forEach((active, index) => {
-        const text = line
-          .map((cue, i) =>
-            i === index
-              ? `{\\c${look.highlight}\\fscx108\\fscy108}${show(cue.text)}{\\r}`
-              : show(cue.text),
-          )
-          .join(" ");
-        body.push(event(active, text));
-      });
-    }
-  } else {
-    // One piece at a time, with a small entry pop for "boxed".
-    for (const cue of cues) {
-      const pop = options.style === "boxed" ? `{\\fscx112\\fscy112\\t(0,110,\\fscx100\\fscy100)}` : "";
-      body.push(event(cue, `${pop}${show(cue.text)}`));
-    }
-  }
+  // Minimal and boxed put one cue on screen at a time and then replace it,
+  // so a word on its own would flash past. They are given the same groups the
+  // pop style builds, shown whole for the group's whole span.
+  const body = intoGroups(cues).map((group) => {
+    const enter = options.style === "boxed" ? `{\\fscx112\\fscy112\\t(0,110,\\fscx100\\fscy100)}` : "";
+    const text = group
+      .map((cue, i) => (i === 0 ? cue.text : `${cue.space ? " " : GLUE}${cue.text}`))
+      .join("");
+    return (
+      `Dialogue: 0,${timestamp(group[0].start, false)},${timestamp(group[group.length - 1].end, false)},Caption,,0,0,0,,` +
+      `${centred}${enter}${show(text)}`
+    );
+  });
 
   return [...header, ...body, ""].join("\n");
 }

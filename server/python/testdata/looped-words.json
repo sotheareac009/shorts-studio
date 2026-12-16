@@ -1,0 +1,3943 @@
+[
+ {
+  "text": " What",
+  "timestamp": [
+   0.0,
+   0.22
+  ]
+ },
+ {
+  "text": " actually",
+  "timestamp": [
+   0.22,
+   0.6
+  ]
+ },
+ {
+  "text": " is",
+  "timestamp": [
+   0.6,
+   1.04
+  ]
+ },
+ {
+  "text": " GitHub,",
+  "timestamp": [
+   1.04,
+   1.62
+  ]
+ },
+ {
+  "text": " and",
+  "timestamp": [
+   1.62,
+   1.76
+  ]
+ },
+ {
+  "text": " why",
+  "timestamp": [
+   1.76,
+   1.92
+  ]
+ },
+ {
+  "text": " does",
+  "timestamp": [
+   1.92,
+   2.04
+  ]
+ },
+ {
+  "text": " everyone",
+  "timestamp": [
+   2.04,
+   2.4
+  ]
+ },
+ {
+  "text": " building",
+  "timestamp": [
+   2.4,
+   2.72
+  ]
+ },
+ {
+  "text": " with",
+  "timestamp": [
+   2.72,
+   2.9
+  ]
+ },
+ {
+  "text": " AI",
+  "timestamp": [
+   2.9,
+   3.2
+  ]
+ },
+ {
+  "text": " keep",
+  "timestamp": [
+   3.2,
+   3.48
+  ]
+ },
+ {
+  "text": " mentioning",
+  "timestamp": [
+   3.48,
+   3.84
+  ]
+ },
+ {
+  "text": " it?",
+  "timestamp": [
+   3.84,
+   4.34
+  ]
+ },
+ {
+  "text": " GitHub",
+  "timestamp": [
+   4.34,
+   4.58
+  ]
+ },
+ {
+  "text": " runs",
+  "timestamp": [
+   4.58,
+   4.96
+  ]
+ },
+ {
+  "text": " on",
+  "timestamp": [
+   4.96,
+   5.22
+  ]
+ },
+ {
+  "text": " Git.",
+  "timestamp": [
+   5.22,
+   5.8
+  ]
+ },
+ {
+  "text": " The",
+  "timestamp": [
+   5.8,
+   5.88
+  ]
+ },
+ {
+  "text": " version",
+  "timestamp": [
+   5.88,
+   6.12
+  ]
+ },
+ {
+  "text": " control",
+  "timestamp": [
+   6.12,
+   6.5
+  ]
+ },
+ {
+  "text": " almost",
+  "timestamp": [
+   6.5,
+   6.82
+  ]
+ },
+ {
+  "text": " every",
+  "timestamp": [
+   6.82,
+   7.24
+  ]
+ },
+ {
+  "text": " developer",
+  "timestamp": [
+   7.24,
+   7.54
+  ]
+ },
+ {
+  "text": " uses,",
+  "timestamp": [
+   7.54,
+   8.2
+  ]
+ },
+ {
+  "text": " a",
+  "timestamp": [
+   8.2,
+   8.44
+  ]
+ },
+ {
+  "text": " habit",
+  "timestamp": [
+   8.44,
+   8.66
+  ]
+ },
+ {
+  "text": " over",
+  "timestamp": [
+   8.66,
+   8.94
+  ]
+ },
+ {
+  "text": " 50",
+  "timestamp": [
+   8.94,
+   9.38
+  ]
+ },
+ {
+  "text": " years",
+  "timestamp": [
+   9.38,
+   9.54
+  ]
+ },
+ {
+  "text": " old.",
+  "timestamp": [
+   9.54,
+   10.02
+  ]
+ },
+ {
+  "text": " If",
+  "timestamp": [
+   10.02,
+   10.18
+  ]
+ },
+ {
+  "text": " you",
+  "timestamp": [
+   10.18,
+   10.3
+  ]
+ },
+ {
+  "text": " learn",
+  "timestamp": [
+   10.3,
+   10.44
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   10.44,
+   10.62
+  ]
+ },
+ {
+  "text": " build",
+  "timestamp": [
+   10.62,
+   10.76
+  ]
+ },
+ {
+  "text": " with",
+  "timestamp": [
+   10.76,
+   10.9
+  ]
+ },
+ {
+  "text": " AI,",
+  "timestamp": [
+   10.9,
+   11.62
+  ]
+ },
+ {
+  "text": " nobody",
+  "timestamp": [
+   11.62,
+   11.72
+  ]
+ },
+ {
+  "text": " showed",
+  "timestamp": [
+   11.72,
+   12.06
+  ]
+ },
+ {
+  "text": " you.",
+  "timestamp": [
+   12.06,
+   12.52
+  ]
+ },
+ {
+  "text": " It",
+  "timestamp": [
+   12.52,
+   12.64
+  ]
+ },
+ {
+  "text": " starts",
+  "timestamp": [
+   12.64,
+   12.88
+  ]
+ },
+ {
+  "text": " with",
+  "timestamp": [
+   12.88,
+   13.1
+  ]
+ },
+ {
+  "text": " a",
+  "timestamp": [
+   13.1,
+   13.24
+  ]
+ },
+ {
+  "text": " commit,",
+  "timestamp": [
+   13.24,
+   13.66
+  ]
+ },
+ {
+  "text": " which",
+  "timestamp": [
+   13.66,
+   13.92
+  ]
+ },
+ {
+  "text": " is",
+  "timestamp": [
+   13.92,
+   14.04
+  ]
+ },
+ {
+  "text": " a",
+  "timestamp": [
+   14.04,
+   14.22
+  ]
+ },
+ {
+  "text": " snapshot",
+  "timestamp": [
+   14.22,
+   14.46
+  ]
+ },
+ {
+  "text": " of",
+  "timestamp": [
+   14.46,
+   14.74
+  ]
+ },
+ {
+  "text": " every",
+  "timestamp": [
+   14.74,
+   15.04
+  ]
+ },
+ {
+  "text": " file",
+  "timestamp": [
+   15.04,
+   15.32
+  ]
+ },
+ {
+  "text": " in",
+  "timestamp": [
+   15.32,
+   15.46
+  ]
+ },
+ {
+  "text": " your",
+  "timestamp": [
+   15.46,
+   15.56
+  ]
+ },
+ {
+  "text": " project",
+  "timestamp": [
+   15.56,
+   15.94
+  ]
+ },
+ {
+  "text": " linked",
+  "timestamp": [
+   15.94,
+   16.28
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   16.28,
+   16.46
+  ]
+ },
+ {
+  "text": " the",
+  "timestamp": [
+   16.46,
+   16.54
+  ]
+ },
+ {
+  "text": " one",
+  "timestamp": [
+   16.54,
+   16.66
+  ]
+ },
+ {
+  "text": " before.",
+  "timestamp": [
+   16.66,
+   17.42
+  ]
+ },
+ {
+  "text": " Commit",
+  "timestamp": [
+   17.42,
+   17.5
+  ]
+ },
+ {
+  "text": " by",
+  "timestamp": [
+   17.5,
+   17.68
+  ]
+ },
+ {
+  "text": " commit,",
+  "timestamp": [
+   17.68,
+   18.26
+  ]
+ },
+ {
+  "text": " that's",
+  "timestamp": [
+   18.26,
+   18.5
+  ]
+ },
+ {
+  "text": " your",
+  "timestamp": [
+   18.5,
+   18.6
+  ]
+ },
+ {
+  "text": " app's",
+  "timestamp": [
+   18.6,
+   18.88
+  ]
+ },
+ {
+  "text": " timeline.",
+  "timestamp": [
+   18.88,
+   19.46
+  ]
+ },
+ {
+  "text": " When",
+  "timestamp": [
+   19.46,
+   19.54
+  ]
+ },
+ {
+  "text": " a",
+  "timestamp": [
+   19.54,
+   19.64
+  ]
+ },
+ {
+  "text": " prompt",
+  "timestamp": [
+   19.64,
+   19.86
+  ]
+ },
+ {
+  "text": " breaks",
+  "timestamp": [
+   19.86,
+   20.18
+  ]
+ },
+ {
+  "text": " your",
+  "timestamp": [
+   20.18,
+   20.36
+  ]
+ },
+ {
+  "text": " app,",
+  "timestamp": [
+   20.36,
+   20.86
+  ]
+ },
+ {
+  "text": " tell",
+  "timestamp": [
+   20.86,
+   20.98
+  ]
+ },
+ {
+  "text": " Claude",
+  "timestamp": [
+   20.98,
+   21.18
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   21.18,
+   21.36
+  ]
+ },
+ {
+  "text": " go",
+  "timestamp": [
+   21.36,
+   21.5
+  ]
+ },
+ {
+  "text": " back",
+  "timestamp": [
+   21.5,
+   21.68
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   21.68,
+   21.82
+  ]
+ },
+ {
+  "text": " the",
+  "timestamp": [
+   21.82,
+   21.94
+  ]
+ },
+ {
+  "text": " last",
+  "timestamp": [
+   21.94,
+   22.16
+  ]
+ },
+ {
+  "text": " commit",
+  "timestamp": [
+   22.16,
+   22.4
+  ]
+ },
+ {
+  "text": " that",
+  "timestamp": [
+   22.4,
+   22.58
+  ]
+ },
+ {
+  "text": " worked.",
+  "timestamp": [
+   22.58,
+   23.1
+  ]
+ },
+ {
+  "text": " But",
+  "timestamp": [
+   23.1,
+   23.3
+  ]
+ },
+ {
+  "text": " that",
+  "timestamp": [
+   23.3,
+   23.46
+  ]
+ },
+ {
+  "text": " timeline",
+  "timestamp": [
+   23.46,
+   23.82
+  ]
+ },
+ {
+  "text": " lives",
+  "timestamp": [
+   23.82,
+   24.08
+  ]
+ },
+ {
+  "text": " on",
+  "timestamp": [
+   24.08,
+   24.22
+  ]
+ },
+ {
+  "text": " your",
+  "timestamp": [
+   24.22,
+   24.36
+  ]
+ },
+ {
+  "text": " laptop,",
+  "timestamp": [
+   24.36,
+   24.96
+  ]
+ },
+ {
+  "text": " and",
+  "timestamp": [
+   24.96,
+   25.08
+  ]
+ },
+ {
+  "text": " if",
+  "timestamp": [
+   25.08,
+   25.18
+  ]
+ },
+ {
+  "text": " that",
+  "timestamp": [
+   25.18,
+   25.34
+  ]
+ },
+ {
+  "text": " dies,",
+  "timestamp": [
+   25.34,
+   25.86
+  ]
+ },
+ {
+  "text": " it's",
+  "timestamp": [
+   25.86,
+   26.16
+  ]
+ },
+ {
+  "text": " gone.",
+  "timestamp": [
+   26.16,
+   26.66
+  ]
+ },
+ {
+  "text": " So",
+  "timestamp": [
+   26.66,
+   26.78
+  ]
+ },
+ {
+  "text": " how",
+  "timestamp": [
+   26.78,
+   26.9
+  ]
+ },
+ {
+  "text": " do",
+  "timestamp": [
+   26.9,
+   26.98
+  ]
+ },
+ {
+  "text": " you",
+  "timestamp": [
+   26.98,
+   27.04
+  ]
+ },
+ {
+  "text": " keep",
+  "timestamp": [
+   27.04,
+   27.16
+  ]
+ },
+ {
+  "text": " it",
+  "timestamp": [
+   27.16,
+   27.3
+  ]
+ },
+ {
+  "text": " safe?",
+  "timestamp": [
+   27.3,
+   27.78
+  ]
+ },
+ {
+  "text": " You",
+  "timestamp": [
+   27.78,
+   27.9
+  ]
+ },
+ {
+  "text": " push",
+  "timestamp": [
+   27.9,
+   28.1
+  ]
+ },
+ {
+  "text": " it",
+  "timestamp": [
+   28.1,
+   28.24
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   28.24,
+   28.4
+  ]
+ },
+ {
+  "text": " GitHub,",
+  "timestamp": [
+   28.4,
+   28.9
+  ]
+ },
+ {
+  "text": " and",
+  "timestamp": [
+   28.9,
+   29.06
+  ]
+ },
+ {
+  "text": " the",
+  "timestamp": [
+   29.06,
+   29.18
+  ]
+ },
+ {
+  "text": " whole",
+  "timestamp": [
+   29.18,
+   29.42
+  ]
+ },
+ {
+  "text": " timeline",
+  "timestamp": [
+   29.42,
+   29.74
+  ]
+ },
+ {
+  "text": " lives",
+  "timestamp": [
+   29.74,
+   30.08
+  ]
+ },
+ {
+  "text": " online.",
+  "timestamp": [
+   30.08,
+   30.74
+  ]
+ },
+ {
+  "text": " Grabbing",
+  "timestamp": [
+   30.74,
+   31.02
+  ]
+ },
+ {
+  "text": " an",
+  "timestamp": [
+   31.02,
+   31.14
+  ]
+ },
+ {
+  "text": " AI",
+  "timestamp": [
+   31.14,
+   31.36
+  ]
+ },
+ {
+  "text": " tool",
+  "timestamp": [
+   31.36,
+   31.58
+  ]
+ },
+ {
+  "text": " from",
+  "timestamp": [
+   31.58,
+   31.74
+  ]
+ },
+ {
+  "text": " GitHub",
+  "timestamp": [
+   31.74,
+   32.06
+  ]
+ },
+ {
+  "text": " does",
+  "timestamp": [
+   32.06,
+   32.3
+  ]
+ },
+ {
+  "text": " the",
+  "timestamp": [
+   32.3,
+   32.48
+  ]
+ },
+ {
+  "text": " same",
+  "timestamp": [
+   32.48,
+   32.7
+  ]
+ },
+ {
+  "text": " in",
+  "timestamp": [
+   32.7,
+   32.86
+  ]
+ },
+ {
+  "text": " reverse,",
+  "timestamp": [
+   32.86,
+   33.6
+  ]
+ },
+ {
+  "text": " cloning",
+  "timestamp": [
+   33.6,
+   33.78
+  ]
+ },
+ {
+  "text": " copies",
+  "timestamp": [
+   33.78,
+   34.16
+  ]
+ },
+ {
+  "text": " its",
+  "timestamp": [
+   34.16,
+   34.36
+  ]
+ },
+ {
+  "text": " whole",
+  "timestamp": [
+   34.36,
+   34.66
+  ]
+ },
+ {
+  "text": " timeline",
+  "timestamp": [
+   34.66,
+   35.02
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   35.02,
+   35.24
+  ]
+ },
+ {
+  "text": " your",
+  "timestamp": [
+   35.24,
+   35.42
+  ]
+ },
+ {
+  "text": " computer.",
+  "timestamp": [
+   35.42,
+   36.14
+  ]
+ },
+ {
+  "text": " What",
+  "timestamp": [
+   36.14,
+   36.26
+  ]
+ },
+ {
+  "text": " if",
+  "timestamp": [
+   36.26,
+   36.36
+  ]
+ },
+ {
+  "text": " you",
+  "timestamp": [
+   36.36,
+   36.46
+  ]
+ },
+ {
+  "text": " want",
+  "timestamp": [
+   36.46,
+   36.54
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   36.54,
+   36.64
+  ]
+ },
+ {
+  "text": " try",
+  "timestamp": [
+   36.64,
+   36.8
+  ]
+ },
+ {
+  "text": " a",
+  "timestamp": [
+   36.8,
+   36.92
+  ]
+ },
+ {
+  "text": " new",
+  "timestamp": [
+   36.92,
+   37.1
+  ]
+ },
+ {
+  "text": " feature",
+  "timestamp": [
+   37.1,
+   37.38
+  ]
+ },
+ {
+  "text": " without",
+  "timestamp": [
+   37.38,
+   37.72
+  ]
+ },
+ {
+  "text": " risking",
+  "timestamp": [
+   37.72,
+   38.02
+  ]
+ },
+ {
+  "text": " the",
+  "timestamp": [
+   38.02,
+   38.2
+  ]
+ },
+ {
+  "text": " version",
+  "timestamp": [
+   38.2,
+   38.42
+  ]
+ },
+ {
+  "text": " that",
+  "timestamp": [
+   38.42,
+   38.56
+  ]
+ },
+ {
+  "text": " works?",
+  "timestamp": [
+   38.56,
+   39.14
+  ]
+ },
+ {
+  "text": " Make",
+  "timestamp": [
+   39.14,
+   39.3
+  ]
+ },
+ {
+  "text": " a",
+  "timestamp": [
+   39.3,
+   39.46
+  ]
+ },
+ {
+  "text": " branch,",
+  "timestamp": [
+   39.46,
+   40.0
+  ]
+ },
+ {
+  "text": " a",
+  "timestamp": [
+   40.0,
+   40.16
+  ]
+ },
+ {
+  "text": " second",
+  "timestamp": [
+   40.16,
+   40.4
+  ]
+ },
+ {
+  "text": " timeline",
+  "timestamp": [
+   40.4,
+   40.8
+  ]
+ },
+ {
+  "text": " that",
+  "timestamp": [
+   40.8,
+   40.98
+  ]
+ },
+ {
+  "text": " splits",
+  "timestamp": [
+   40.98,
+   41.22
+  ]
+ },
+ {
+  "text": " off.",
+  "timestamp": [
+   41.22,
+   41.72
+  ]
+ },
+ {
+  "text": " If",
+  "timestamp": [
+   41.72,
+   41.86
+  ]
+ },
+ {
+  "text": " it",
+  "timestamp": [
+   41.86,
+   41.96
+  ]
+ },
+ {
+  "text": " works,",
+  "timestamp": [
+   41.96,
+   42.48
+  ]
+ },
+ {
+  "text": " you",
+  "timestamp": [
+   42.48,
+   42.62
+  ]
+ },
+ {
+  "text": " merge",
+  "timestamp": [
+   42.62,
+   42.76
+  ]
+ },
+ {
+  "text": " it",
+  "timestamp": [
+   42.76,
+   42.88
+  ]
+ },
+ {
+  "text": " back",
+  "timestamp": [
+   42.88,
+   43.04
+  ]
+ },
+ {
+  "text": " in,",
+  "timestamp": [
+   43.04,
+   43.44
+  ]
+ },
+ {
+  "text": " and",
+  "timestamp": [
+   43.44,
+   43.58
+  ]
+ },
+ {
+  "text": " if",
+  "timestamp": [
+   43.58,
+   43.68
+  ]
+ },
+ {
+  "text": " not,",
+  "timestamp": [
+   43.68,
+   44.12
+  ]
+ },
+ {
+  "text": " you",
+  "timestamp": [
+   44.12,
+   44.24
+  ]
+ },
+ {
+  "text": " delete",
+  "timestamp": [
+   44.24,
+   44.44
+  ]
+ },
+ {
+  "text": " it.",
+  "timestamp": [
+   44.44,
+   44.76
+  ]
+ },
+ {
+  "text": " When",
+  "timestamp": [
+   44.76,
+   44.88
+  ]
+ },
+ {
+  "text": " a",
+  "timestamp": [
+   44.88,
+   44.98
+  ]
+ },
+ {
+  "text": " version",
+  "timestamp": [
+   44.98,
+   45.16
+  ]
+ },
+ {
+  "text": " works,",
+  "timestamp": [
+   45.16,
+   45.82
+  ]
+ },
+ {
+  "text": " tag",
+  "timestamp": [
+   45.82,
+   46.06
+  ]
+ },
+ {
+  "text": " it,",
+  "timestamp": [
+   46.06,
+   46.4
+  ]
+ },
+ {
+  "text": " like",
+  "timestamp": [
+   46.4,
+   46.6
+  ]
+ },
+ {
+  "text": " V1,",
+  "timestamp": [
+   46.6,
+   47.4
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   47.4,
+   47.56
+  ]
+ },
+ {
+  "text": " come",
+  "timestamp": [
+   47.56,
+   47.72
+  ]
+ },
+ {
+  "text": " back",
+  "timestamp": [
+   47.72,
+   47.9
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   47.9,
+   48.08
+  ]
+ },
+ {
+  "text": " any",
+  "timestamp": [
+   48.08,
+   48.3
+  ]
+ },
+ {
+  "text": " time.",
+  "timestamp": [
+   48.3,
+   48.86
+  ]
+ },
+ {
+  "text": " If",
+  "timestamp": [
+   48.96,
+   49.02
+  ]
+ },
+ {
+  "text": " you're",
+  "timestamp": [
+   49.02,
+   49.12
+  ]
+ },
+ {
+  "text": " new",
+  "timestamp": [
+   49.12,
+   49.3
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.3,
+   49.46
+  ]
+ },
+ {
+  "text": " building",
+  "timestamp": [
+   49.46,
+   49.62
+  ]
+ },
+ {
+  "text": " with",
+  "timestamp": [
+   49.62,
+   49.82
+  ]
+ },
+ {
+  "text": " AI,",
+  "timestamp": [
+   49.82,
+   49.98
+  ]
+ },
+ {
+  "text": " you'll",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " be",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " able",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " find",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " a",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " way",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " out",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " of",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " it.",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " If",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you're",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " new",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " building",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " with",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " AI,",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you'll",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " be",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " able",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " find",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " a",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " way",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " out",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " of",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " it.",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " If",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you're",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " new",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " building",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " with",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " AI,",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you'll",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " be",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " able",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " find",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " a",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " way",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " out",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " of",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " it.",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " If",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you're",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " new",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " building",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " with",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " AI,",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you'll",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " be",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " able",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " find",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " a",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " way",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " out",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " of",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " it.",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " If",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you're",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " new",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " building",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " with",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " AI,",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you'll",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " be",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " able",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " find",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " a",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " way",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " out",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " of",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " it.",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " If",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you're",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " new",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " building",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " with",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " AI,",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you'll",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " be",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " able",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " find",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " a",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " way",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " out",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " of",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " it.",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " If",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you're",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " new",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " building",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " with",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " AI,",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you'll",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " be",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " able",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " find",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " a",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " way",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " out",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " of",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " it.",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " If",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you're",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " new",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " building",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " with",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " AI,",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you'll",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " be",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " able",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " find",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " a",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " way",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " out",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " of",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " it.",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " If",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you're",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " new",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " building",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " with",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " AI,",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you'll",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " be",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " able",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " find",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " a",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " way",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " out",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " of",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " it.",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " If",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you're",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " new",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " building",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " with",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " AI,",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you'll",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " be",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " able",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " find",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " a",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " way",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " out",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " of",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " it.",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " If",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you're",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " new",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " building",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " with",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " AI,",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you'll",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " be",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " able",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " find",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " a",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " way",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " out",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " of",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " it.",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " If",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you're",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " new",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " building",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " with",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " AI,",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you'll",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " be",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " able",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " find",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " a",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " way",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " out",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " of",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " it.",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " If",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you're",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " new",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " building",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " with",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " AI,",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you'll",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " be",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " able",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " find",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " a",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " way",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " out",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " of",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " it.",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " If",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you're",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " new",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " building",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " with",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " AI,",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you'll",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " be",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " able",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " find",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " a",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " way",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " out",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " of",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " it.",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " If",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you're",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " new",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " building",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " with",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " AI,",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you'll",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " be",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " able",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " find",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " a",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " way",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " out",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " of",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " it.",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " If",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you're",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " new",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " building",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " with",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " AI,",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you'll",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " be",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " able",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " find",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " a",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " way",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " out",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " of",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " it.",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " If",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you're",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " new",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " building",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " with",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " AI,",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you'll",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " be",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " able",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " find",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " a",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " way",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " out",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " of",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " it.",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " If",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you're",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " new",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " building",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " with",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " AI,",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you'll",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " be",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " able",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " find",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " a",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " way",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " out",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " of",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " it.",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " If",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you're",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " new",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " building",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " with",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " AI,",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " you'll",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " be",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " able",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " find",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " a",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " way",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " out",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " of",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " it.",
+  "timestamp": [
+   49.98,
+   49.98
+  ]
+ },
+ {
+  "text": " a",
+  "timestamp": [
+   40.0,
+   40.16
+  ]
+ },
+ {
+  "text": " second",
+  "timestamp": [
+   40.16,
+   40.44
+  ]
+ },
+ {
+  "text": " timeline",
+  "timestamp": [
+   40.44,
+   40.76
+  ]
+ },
+ {
+  "text": " that",
+  "timestamp": [
+   40.76,
+   40.98
+  ]
+ },
+ {
+  "text": " splits",
+  "timestamp": [
+   40.98,
+   41.22
+  ]
+ },
+ {
+  "text": " off.",
+  "timestamp": [
+   41.22,
+   41.76
+  ]
+ },
+ {
+  "text": " If",
+  "timestamp": [
+   41.76,
+   41.86
+  ]
+ },
+ {
+  "text": " it",
+  "timestamp": [
+   41.86,
+   41.98
+  ]
+ },
+ {
+  "text": " works,",
+  "timestamp": [
+   41.98,
+   42.5
+  ]
+ },
+ {
+  "text": " you",
+  "timestamp": [
+   42.5,
+   42.6
+  ]
+ },
+ {
+  "text": " merge",
+  "timestamp": [
+   42.6,
+   42.74
+  ]
+ },
+ {
+  "text": " it",
+  "timestamp": [
+   42.74,
+   42.88
+  ]
+ },
+ {
+  "text": " back",
+  "timestamp": [
+   42.88,
+   43.02
+  ]
+ },
+ {
+  "text": " in.",
+  "timestamp": [
+   43.02,
+   43.48
+  ]
+ },
+ {
+  "text": " And",
+  "timestamp": [
+   43.48,
+   43.58
+  ]
+ },
+ {
+  "text": " if",
+  "timestamp": [
+   43.58,
+   43.66
+  ]
+ },
+ {
+  "text": " not,",
+  "timestamp": [
+   43.66,
+   44.16
+  ]
+ },
+ {
+  "text": " you",
+  "timestamp": [
+   44.16,
+   44.24
+  ]
+ },
+ {
+  "text": " delete",
+  "timestamp": [
+   44.24,
+   44.44
+  ]
+ },
+ {
+  "text": " it.",
+  "timestamp": [
+   44.44,
+   44.78
+  ]
+ },
+ {
+  "text": " When",
+  "timestamp": [
+   44.78,
+   44.88
+  ]
+ },
+ {
+  "text": " a",
+  "timestamp": [
+   44.88,
+   44.98
+  ]
+ },
+ {
+  "text": " version",
+  "timestamp": [
+   44.98,
+   45.14
+  ]
+ },
+ {
+  "text": " works,",
+  "timestamp": [
+   45.14,
+   45.82
+  ]
+ },
+ {
+  "text": " tag",
+  "timestamp": [
+   45.82,
+   46.04
+  ]
+ },
+ {
+  "text": " it,",
+  "timestamp": [
+   46.04,
+   46.5
+  ]
+ },
+ {
+  "text": " like",
+  "timestamp": [
+   46.5,
+   46.6
+  ]
+ },
+ {
+  "text": " V1,",
+  "timestamp": [
+   46.6,
+   47.44
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   47.44,
+   47.56
+  ]
+ },
+ {
+  "text": " come",
+  "timestamp": [
+   47.56,
+   47.72
+  ]
+ },
+ {
+  "text": " back",
+  "timestamp": [
+   47.72,
+   47.9
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   47.9,
+   48.08
+  ]
+ },
+ {
+  "text": " any",
+  "timestamp": [
+   48.08,
+   48.3
+  ]
+ },
+ {
+  "text": " time.",
+  "timestamp": [
+   48.3,
+   48.88
+  ]
+ },
+ {
+  "text": " If",
+  "timestamp": [
+   48.88,
+   48.98
+  ]
+ },
+ {
+  "text": " you're",
+  "timestamp": [
+   48.98,
+   49.14
+  ]
+ },
+ {
+  "text": " new",
+  "timestamp": [
+   49.14,
+   49.3
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   49.3,
+   49.46
+  ]
+ },
+ {
+  "text": " building",
+  "timestamp": [
+   49.46,
+   49.64
+  ]
+ },
+ {
+  "text": " with",
+  "timestamp": [
+   49.64,
+   49.84
+  ]
+ },
+ {
+  "text": " AI,",
+  "timestamp": [
+   49.84,
+   50.46
+  ]
+ },
+ {
+  "text": " tell",
+  "timestamp": [
+   50.46,
+   50.64
+  ]
+ },
+ {
+  "text": " Claude",
+  "timestamp": [
+   50.64,
+   50.88
+  ]
+ },
+ {
+  "text": " to",
+  "timestamp": [
+   50.88,
+   51.1
+  ]
+ },
+ {
+  "text": " commit",
+  "timestamp": [
+   51.1,
+   51.34
+  ]
+ },
+ {
+  "text": " and",
+  "timestamp": [
+   51.34,
+   51.64
+  ]
+ },
+ {
+  "text": " push.",
+  "timestamp": [
+   51.64,
+   52.18
+  ]
+ },
+ {
+  "text": " Follow",
+  "timestamp": [
+   52.18,
+   52.36
+  ]
+ },
+ {
+  "text": " for",
+  "timestamp": [
+   52.36,
+   52.6
+  ]
+ },
+ {
+  "text": " more",
+  "timestamp": [
+   52.6,
+   52.82
+  ]
+ },
+ {
+  "text": " vibe",
+  "timestamp": [
+   52.82,
+   53.04
+  ]
+ },
+ {
+  "text": " coding",
+  "timestamp": [
+   53.04,
+   53.26
+  ]
+ },
+ {
+  "text": " essentials.",
+  "timestamp": [
+   53.26,
+   54.58
+  ]
+ }
+]

@@ -42,7 +42,23 @@ async function ask(prompt: string, options: Options = {}): Promise<string> {
   ];
   if (options.web) args.push("--allowedTools", "WebSearch", "WebFetch");
 
-  const child = spawn("claude", args, { stdio: ["pipe", "pipe", "pipe"] });
+  // Your subscription, never the API — and not by accident.
+  //
+  // The CLI prefers ANTHROPIC_API_KEY when it finds one in the environment,
+  // and an API key is billed to a card rather than drawn from the plan you
+  // already pay for. Nothing here sets one, but a key exported in a shell
+  // profile months ago would be inherited silently and start costing money
+  // with no sign of it in this app. Removing it from the child's environment
+  // makes "subscription only" a property of the code rather than a property
+  // of whatever shell happened to start the server.
+  const environment = { ...process.env };
+  delete environment.ANTHROPIC_API_KEY;
+  delete environment.ANTHROPIC_AUTH_TOKEN;
+
+  const child = spawn("claude", args, {
+    stdio: ["pipe", "pipe", "pipe"],
+    env: environment,
+  });
   const timeout = setTimeout(() => child.kill("SIGKILL"), options.timeoutMs ?? 240_000);
 
   let out = "";

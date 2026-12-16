@@ -24,9 +24,15 @@
  * case that deserves it: both endpoints refusing.
  */
 
-import { writeFile } from "node:fs/promises";
-import { env } from "./config.ts";
+import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { stat, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { promisify } from "node:util";
+import { env, ROOT } from "./config.ts";
 import { ffmpeg } from "./ffmpeg.ts";
+
+const run = promisify(execFile);
 
 /** What is asked for; the 8 extra pixels of width are cropped at render time. */
 export const ASK_W = 1088;
@@ -35,18 +41,136 @@ export const FRAME_W = 1080;
 export const FRAME_H = 1920;
 
 /**
- * What one 1088×1920 image really costs, in Pollen.
+ * What one image costs, in Pollen — which depends on the model.
  *
- * Measured, not quoted: the gateway's own 402 message estimates ~0.0151 for
- * the request, but a balance watched across a real generation went 0.2500 to
- * 0.2209 — 0.029. The quote appears to be a floor, with the charge scaling
- * with the image tokens the model actually produces, so the measured figure is
- * the one used here. Being wrong in this direction matters: it decides whether
- * someone is told they can afford a video they cannot.
+ * The catalogue at `/image/models` gives each model a price and a `flat_rate`
+ * flag, and the two together decide how to read it. Both halves are measured,
+ * not assumed:
+ *
+ *     tongyi-mai/z-image-turbo       flat_rate true   0.004   → spent 0.0040
+ *     microsoft/mai-image-2.6-flash  flat_rate false  1.4e-5  → spent 0.0291
+ *
+ * So a flat-rate model's listed price is per image and can be used directly,
+ * while a token-priced one cannot be turned into a per-image figure from the
+ * catalogue at all — its charge depends on how many image tokens the model
+ * happens to produce. For those, the measured figure below stands in.
+ *
+ * Getting this wrong is not cosmetic: it is what tells someone whether their
+ * balance covers the video they are about to spend minutes rendering.
  */
-export const POLLEN_PER_IMAGE = 0.029;
+export const TOKEN_PRICED_IMAGE = 0.029;
 
-export type ImageSource = "pollinations" | "free" | "gradient";
+let cachedPrice: { model: string; pollen: number } | null = null;
+
+export async function pollenPerImage(): Promise<number> {
+  if (!env.pollinationsKey) return 0;
+  if (cachedPrice?.model === env.pollinationsModel) return cachedPrice.pollen;
+  try {
+    const res = await fetch("https://gen.pollinations.ai/image/models", {
+      headers: { authorization: `Bearer ${env.pollinationsKey}` },
+      signal: AbortSignal.timeout(6000),
+    });
+    if (res.ok) {
+      const models = (await res.json()) as {
+        name: string;
+        flat_rate?: boolean;
+        pricing?: { completionImageTokens?: string | number };
+      }[];
+      const model = models.find((m) => m.name === env.pollinationsModel);
+      const price = Number(model?.pricing?.completionImageTokens);
+      if (model?.flat_rate && Number.isFinite(price) && price > 0) {
+        cachedPrice = { model: env.pollinationsModel, pollen: price };
+        return price;
+      }
+    }
+  } catch {
+    /* fall through to the measured figure */
+  }
+  return TOKEN_PRICED_IMAGE;
+}
+
+export type ImageSource = "local" | "pollinations" | "free" | "gradient";
+
+/** Where mflux lives — its own environment, so it cannot disturb anything. */
+/**
+ * Worked out when it is asked for, never while this module is being loaded.
+ * config.ts imports this file (for the Pollen balance) and this file imports
+ * config.ts, so whichever of the two loads second has not set its exports yet;
+ * reading ROOT at the top level here crashed the server depending only on
+ * which module an entry point happened to touch first.
+ */
+export function localRunner(): string {
+  return path.join(ROOT, ".venv-image", "bin", "mflux-generate-flux2");
+}
+
+export function localReady(): boolean {
+  return existsSync(localRunner());
+}
+
+/**
+ * Draw a scene on this machine with FLUX.2 Klein, through MLX.
+ *
+ * One at a time, deliberately. The pictures for a video are fetched four at a
+ * time when a server is drawing them, because the waiting is all network; here
+ * the waiting is this Mac's own GPU, and asking it for four at once makes each
+ * one slower and risks running the machine out of memory while the voice model
+ * is also resident.
+ */
+let drawing: Promise<unknown> = Promise.resolve();
+let drawnOnce = false;
+
+/**
+ * Runs GPU work one piece at a time, across everything in this engine.
+ *
+ * A render drawing its scenes and someone drawing a single picture in the app
+ * are different code paths, but they are the same GPU and the same 24 GB that
+ * the 9 GB voice model already lives in. Two image models at once is how a Mac
+ * ends up in swap with both of them crawling, so everything queues here.
+ */
+export function onGpu<T>(work: () => Promise<T>): Promise<T> {
+  const job = drawing.then(work);
+  drawing = job.catch(() => undefined);
+  return job;
+}
+
+async function drawLocally(
+  prompt: string,
+  seed: number,
+  file: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  return onGpu(async () => {
+    await run(
+      localRunner(),
+      [
+        "--model", env.imageModel,
+        "--prompt", prompt.slice(0, 1800),
+        "--steps", String(env.imageSteps),
+        "--seed", String(seed),
+        "--height", String(ASK_H),
+        "--width", String(ASK_W),
+        "--output", file,
+        // This Mac has 24 GB shared between the GPU, the 9 GB voice model and
+        // everything else, and the VAE decode of a 1088x1920 frame is the peak.
+        // Tiling that decode and capping MLX's cache keeps us out of swap, and
+        // the cap also means the cache is not still held when voice runs next.
+        "--vae-tiling",
+        "--mlx-cache-limit-gb", String(env.imageCacheGb),
+      ],
+      // The first call may download 9 GB of weights, so it gets an hour. Once
+      // we have seen one image come out, a call that takes more than ten
+      // minutes is stuck, and a render must not wait an hour to find that out.
+      // The signal kills the model's process, so Cancel stops the drawing
+      // that is happening rather than the one after it — forty seconds of
+      // waiting for a button that says stop is not a button that stops.
+      { timeout: (drawnOnce ? 10 : 60) * 60_000, maxBuffer: 16 << 20, signal },
+    );
+    if (!existsSync(file) || (await stat(file)).size < 5_000) {
+      throw new Error("the local model produced no image");
+    }
+    drawnOnce = true;
+  });
+}
 
 export interface ImageResult {
   file: string;
@@ -141,8 +265,38 @@ export async function generate(
   seed: number,
   file: string,
   log: (line: string) => void,
+  signal?: AbortSignal,
 ): Promise<ImageResult> {
   let reason = "";
+
+  // This machine, and only this machine, when it is what was chosen.
+  //
+  // It used to fall through to Pollinations when a local draw failed, which
+  // meant a transient hiccup — the GPU busy, a model still loading — quietly
+  // bought an image instead. Nothing here reaches the network now: a failed
+  // draw is tried again locally, and if the model genuinely cannot run, the
+  // render goes on with a plain field rather than a purchase.
+  if (env.imageProvider === "local") {
+    if (!localReady()) {
+      log("  the local image model is not installed — using a plain field");
+      return gradient(prompt, seed, file, log);
+    }
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        await drawLocally(prompt, seed, file, signal);
+        const { size } = await stat(file);
+        return { file, source: "local", bytes: size };
+      } catch (e) {
+        // A cancelled draw is not a failed one: stop, do not try again and do
+        // not quietly hand back a coloured field as if it were a picture.
+        if (signal?.aborted) throw new Error("Cancelled.");
+        reason = (e as Error).message.split("\n")[0].slice(0, 160);
+        log(`  local image attempt ${attempt}/2 failed: ${reason}`);
+        if (attempt < 2) await new Promise((r) => setTimeout(r, 4000));
+      }
+    }
+    return gradient(prompt, seed, file, log);
+  }
 
   if (env.pollinationsKey) {
     for (let attempt = 1; attempt <= 3; attempt++) {
@@ -181,7 +335,24 @@ export async function generate(
     }
   }
 
-  // Both refused. Deterministic per scene, so a re-render looks the same.
+  return gradient(prompt, seed, file, log, reason);
+}
+
+/**
+ * No picture, but not nothing.
+ *
+ * A render that already holds minutes of voice must not be lost for want of
+ * one scene's picture, so the scene gets a coloured field instead. It is
+ * deterministic in the seed, so re-rendering the same video gives the same
+ * field rather than a different one each time.
+ */
+async function gradient(
+  prompt: string,
+  seed: number,
+  file: string,
+  log: (line: string) => void,
+  reason = "",
+): Promise<ImageResult> {
   const hue = (seed * 47) % 360;
   await ffmpeg(
     [
@@ -195,6 +366,6 @@ export async function generate(
     ],
     "gradient fallback",
   );
-  log(`  no picture for this scene (${reason}) — using a plain gradient`);
+  log(`  no picture for this scene${reason ? ` (${reason})` : ""} — using a plain field`);
   return { file, source: "gradient", bytes: 0, reason };
 }

@@ -12,7 +12,6 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { render, type RenderRequest, type RenderResult } from "./render.ts";
 
 export type JobStatus = "queued" | "running" | "done" | "error";
 
@@ -23,7 +22,7 @@ export interface Job {
   lines: string[];
   /** 0–1, from the stage headings the pipeline logs. */
   progress: number;
-  result?: RenderResult;
+  result?: unknown;
   error?: string;
   created: number;
   controller: AbortController;
@@ -53,6 +52,37 @@ function progressOf(line: string): number | null {
   if (line.startsWith("Made a")) return 0.91;
   if (line.startsWith("Final render")) return 0.94;
   if (line.startsWith("Done in")) return 1;
+
+  // ── dubbing ──
+  if (line.startsWith("Listening to")) return 0.02;
+  if (/^ {2}(loading|transcribing)/.test(line)) return 0.05;
+  if (line.startsWith("Heard ")) return 0.12;
+  if (line.startsWith("Translating")) return 0.15;
+  if (/^ {2}\d+ lines translated/.test(line)) return 0.25;
+  if (line.startsWith("Speaking with")) return 0.27;
+  if (/^ {2}line \d+\/\d+:/.test(line)) {
+    const [, done, total] = line.match(/line (\d+)\/(\d+)/)!;
+    return 0.27 + 0.5 * (Number(done) / Number(total));
+  }
+  if (line.startsWith("Separating")) return 0.8;
+
+  // ── one picture ──
+  if (line.startsWith("Reading the description")) return 0.02;
+  if (line.startsWith("  drawing:")) return 0.08;
+  if (line.startsWith("Drawing ")) return 0.1;
+  if (line.startsWith("Reading the background")) return 0.03;
+  if (line.startsWith("Drawing the background")) return 0.1;
+  if (line.startsWith("Setting the type")) return 0.9;
+  if (line.startsWith("Fitting the heading")) return 0.93;
+  if (/^ {2}step \d+\/\d+$/.test(line)) {
+    const [, done, total] = line.match(/step (\d+)\/(\d+)/)!;
+    // The model is loaded before the first step and the picture is written
+    // after the last, so the steps fill the middle rather than the whole bar.
+    return 0.12 + 0.8 * (Number(done) / Number(total));
+  }
+  if (line.startsWith("  setting the words")) return 0.95;
+  if (line.startsWith("Drawn in")) return 1;
+  if (line.startsWith("Laying")) return 0.9;
   return null;
 }
 
@@ -60,10 +90,40 @@ function emit(job: Job, event: string, data: unknown): void {
   for (const listener of listeners.get(job.id) ?? []) listener(event, data);
 }
 
-export function create(request: RenderRequest): Job {
+/**
+ * Queue a job of any kind.
+ *
+ * Rendering a short and dubbing a video are different pipelines but they
+ * compete for the same thing — one voice model on one GPU — so they share one
+ * queue rather than each having their own and fighting.
+ */
+export function create<T>(
+  title: string,
+  work: (
+    id: string,
+    log: (line: string) => void,
+    signal: AbortSignal,
+    /**
+     * Something finished that the page can show now rather than at the end.
+     * A set of ten pictures is seven minutes; showing each one as it lands
+     * is the difference between watching it work and watching a bar.
+     */
+    step: (data: unknown) => void,
+    /**
+     * This job is part `index` of `total` — for a job that makes several
+     * videos from a list of ideas.
+     *
+     * Progress is read off the log lines a pipeline announces, and the same
+     * pipeline run five times would send the bar back to the start four
+     * times. Told which part it is on, the bar covers the whole list and only
+     * ever moves forwards. A job that never calls this is one part of one.
+     */
+    part: (index: number, total: number) => void,
+  ) => Promise<T>,
+): Job {
   const job: Job = {
     id: randomUUID().replace(/-/g, "").slice(0, 16),
-    title: request.script.title,
+    title,
     status: "queued",
     lines: [],
     progress: 0,
@@ -72,11 +132,22 @@ export function create(request: RenderRequest): Job {
   };
   jobs.set(job.id, job);
 
+  // Which of the job's parts is running, and how many there are. One of one
+  // unless the work says otherwise, which is every job but a batch.
+  let done = 0;
+  let parts = 1;
+  const part = (index: number, total: number) => {
+    parts = Math.max(1, total);
+    done = Math.min(Math.max(0, index), parts);
+    job.progress = done / parts;
+  };
+
   const log = (line: string) => {
     const stamped = `[${new Date().toLocaleTimeString([], { hour12: false })}] ${line}`;
     job.lines.push(stamped);
     const progress = progressOf(line);
-    if (progress !== null) job.progress = progress;
+    // A part's own 0–1 scaled into the slice of the whole that it occupies.
+    if (progress !== null) job.progress = (done + progress) / parts;
     emit(job, "log", { line: stamped, progress: job.progress });
   };
 
@@ -91,7 +162,13 @@ export function create(request: RenderRequest): Job {
     job.status = "running";
     emit(job, "status", { status: job.status });
     try {
-      job.result = await render(request, job.id, log, job.controller.signal);
+      job.result = await work(
+        job.id,
+        log,
+        job.controller.signal,
+        (data) => emit(job, "step", data),
+        part,
+      );
       job.status = "done";
       job.progress = 1;
       emit(job, "done", job.result);

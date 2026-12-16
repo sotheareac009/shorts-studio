@@ -103,12 +103,143 @@ npm run dev          # web on http://localhost:5173, API on 8787
 4. **Render** — a live log, then the video, the MP4 and the .srt. Past renders
    are listed underneath; "Load script" puts an old script back in the editor.
 
+## Several languages at once
+
+A render takes a `languages` list beside the script's own `language`. The
+script is written once and *retold* in each of the others — same scenes, same
+order, same pictures — so the run produces one video per language, each with
+its own narration, captions, title, caption and hashtags.
+
+`language` and `languages` are separate questions: the first says what the
+script in hand is written in, the second says which videos are wanted. A
+Khmer script asked for in English alone makes one English video and no Khmer
+one. When the script's own language *is* in the list it goes first, because
+it needs no retelling and therefore draws the pictures the rest borrow.
+
+Duplicates are dropped, "Khmer" and "ខ្មែរ" count as the same language, and
+six is the most one run will make. A language that fails is recorded and the
+rest carry on. See `server/retell.ts` and `server/languages.ts`.
+
+A render also takes `scripts`, a script per language. When one is there for a
+language it is used as it stands, because it has already been read and
+possibly edited on the page; retelling here is the fallback for a caller that
+sends only one, such as a batch. `POST /api/retell` ( `{script, from, to}` )
+is the same retelling on its own, which is how the page has every language to
+show before a render starts.
+
+Each line is given the seconds its original occupies and a budget for that
+many seconds at the target language's rate (`speakingRate` in `prompts.ts`),
+so a retold video comes out about as long as the original. The budget is
+guidance: a scene holds its picture for as long as its line takes, so going
+over costs length, never sync.
+
+`/api/batch` takes the same list, and runs every idea in every language — ten
+ideas in two languages is twenty videos, with the pictures still drawn once
+per idea.
+
 ## How long it takes
 
 A 45-second Khmer video is a few minutes on an M-series Mac. The voice is the
 slow part and runs one line at a time, because the engine is a single model on
 one GPU; images are fetched four at a time while it works. The first line of a
 session is much slower than the rest — that is the model warming up.
+
+An extra language does not double that. Drawing is most of a render and
+happens once, so each language after the first costs a retelling (one Claude
+call) plus its own narration — roughly a quarter of the first video's time.
+
+## Posting to Facebook and TikTok
+
+YouTube lets somebody upload to their own channel on the strength of their own
+sign-in, so Voice Studio does that with an API call. Neither of these two
+will: both gate uploading behind an app review with a business verification
+behind it, which is a project rather than a button. So the engine opens a real
+browser window and drives the page a person would use.
+
+The window is visible on purpose. It is the account's owner watching their own
+account being posted to, they can stop it at any point, and — the part that
+matters — **switching to the right Page or account happens in that window, by
+hand.** Nothing here chooses it.
+
+```
+POST /api/social/open      open a window to sign in, or to switch account
+POST /api/social/publish   { posts, platforms, times?, aiLabel? } -> { runId }
+GET  /api/social/run       how it is going, asked for about once a second
+POST /api/social/stop      stop at the next moment it can
+POST /api/social/forget    delete the browser profile, session and all
+```
+
+**Signing in happens once.** One browser profile per platform under
+`data/accounts/`, kept between runs — deliberately not under `data/work`,
+which is scratch that every render writes to and deletes, and which anyone
+tidying up would reasonably empty. A profile left in there is a session
+somebody loses for no reason they can see. (A profile from before the folder
+moved is carried over the first time that platform is used.)
+
+Three things protect that session:
+
+- **The same browser every time.** The real Chrome where this machine has one,
+  Playwright's own Chromium where it does not — and whichever it was is
+  written down beside the profile and kept. A profile signed in under Chrome
+  and later opened under Chromium is a different browser as far as these sites
+  are concerned, and the usual result is being signed out. If the browser it
+  was made with has since gone, that is said plainly rather than quietly
+  signing somebody out.
+- **Stale locks are cleared.** Chrome keeps a singleton lock in the profile so
+  two copies cannot share it, and a Chrome that was killed rather than closed
+  leaves it behind. The next launch then fails with "profile appears to be in
+  use", which looks exactly like being signed out. The engine tracks every
+  window it opens, so a lock with no window is always stale and is removed.
+- **"Signed in" means it.** Read from the platform's own session cookie while
+  a window is open, not from the folder existing — the folder is made the
+  first time a window opens, and claiming "signed in" for a browser sitting on
+  a login page would be a lie. The last true answer is remembered for when the
+  window is shut.
+
+The only thing that deletes a session is **Forget** on the panel.
+
+**Pressing Post is not always the last press.** TikTok runs a copyright and
+content check for about ten minutes after an upload, and pressing Post while
+it is still going puts up "Continue to post?" — Cancel, or Post now. Facebook
+has its own versions. An unanswered question posts nothing, and nothing on the
+page that pressed the button says so: a run once reported *done* with the
+question still on screen behind it. So the question is answered, going ahead,
+without coming back to ask.
+
+Which buttons may be pressed is a short list of exact words in `plan.ts` —
+`CONFIRM_WORDS`, tested both ways — because "Discard", "Delete" and "Cancel"
+live in boxes the same shape, sitting right next to the button that is wanted,
+and being wrong there costs the video rather than a retry. Anything the list
+does not match is left alone. When several boxes are open the newest is
+answered first: a confirmation is drawn on top of whatever asked for it, and
+Facebook's composer is itself a dialog with its own Publish button in it.
+
+**A post is only *done* when the site says so.** Waiting takes the strongest
+signal available — the composer being left for a list of posts, the site's own
+words, in that order — and if neither arrives the target ends as `unsure`
+rather than `done`, with a screenshot and "check the account" on the panel in
+amber. Pressing the button is not the same as having posted, and a panel that
+cannot tell the difference should say which one it means.
+
+**The selectors will break.** These are pages the engine does not own, and
+both companies rewrite them whenever they like. So no step is written as one
+selector that has to work: each is a hunt — a plain name for the thing wanted
+and a list of ways to find it, accessible roles and visible words first, which
+are what the site has to keep for its own users. When a hunt fails it says
+which step, what it wanted, every way it tried and writes a screenshot to
+`data/work/social/shots/`, and leaves the browser open where it stopped so the
+post can be finished by hand. That is a one-line fix rather than a mystery.
+
+Scheduling uses each platform's own scheduler, so the schedule outlives this
+app being open. Their published windows disagree with each other and change —
+TikTok is generally described as 15 minutes to 10 days, Facebook as 20 minutes
+to somewhere between a month and 75 days — so `plan.ts` holds those as advice
+the panel shows and the engine warns about, never as a refusal. The platform's
+own date picker is the authority.
+
+Everything that decides *what will be typed* lives in `server/social/plan.ts`
+and is tested; `facebook.ts` and `tiktok.ts` only type it. That line is
+deliberate: the browser half cannot be tested without somebody's real account.
 
 ## Khmer
 
@@ -133,7 +264,10 @@ session is much slower than the rest — that is the model warming up.
 data/videos/   finished <slug>_<id>.mp4, .srt and .json, newest 300 kept
 data/work/     one folder per render, deleted when it succeeds
 assets/fonts/  Noto Sans Khmer + its licence
+data/accounts/ one signed-in browser profile per platform, kept between runs
+data/work/social/shots/  screenshots of a page where a posting run stopped
 server/        API, Claude wrapper, voice and image adapters, render pipeline
+server/social/ Facebook and TikTok, posted by driving a real browser
 src/           the web app
 ```
 

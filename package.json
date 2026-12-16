@@ -9,14 +9,19 @@
     "dev:server": "tsx watch server/index.ts",
     "dev:web": "vite",
     "build": "tsc -p tsconfig.server.json && vite build",
-    "start": "node dist/server/index.js",
-    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.server.json"
+    "start": "npm run build && node dist/server/index.js",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.server.json",
+    "check": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.server.json && tsx server/resume.test.ts && tsx server/batch.test.ts && tsx server/retell.test.ts && tsx server/social/plan.test.ts && tsx server/deliver.test.ts && tsx server/explainer/length.test.ts && tsx server/explainer/placement.test.ts && tsx server/explainer/lesson/plan.test.ts && tsx server/explainer/lesson/narration.test.ts && tsx server/explainer/lesson/sound.test.ts && tsx server/explainer/pace.test.ts && ${VOICE_PYTHON:-../voice-clone-tts/python/.venv-voxcpm/bin/python} server/python/selftest.py"
   },
   "dependencies": {
+    "@fastify/multipart": "^10.1.9",
     "@fastify/static": "^8.1.1",
     "fastify": "^5.2.1",
+    "lucide-static": "^1.79.0",
+    "playwright": "^1.65.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "simple-icons": "^16.38.1",
     "zod": "^3.24.1"
   },
   "devDependencies": {

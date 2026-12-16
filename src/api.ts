@@ -34,7 +34,11 @@ export interface LibraryItem {
   id: string;
   file: string;
   srt: string;
+  /** The cover picture. Absent on videos rendered before covers existed. */
+  thumb?: string;
   title: string;
+  /** The folder your own copy went into, if you asked for one. */
+  saved?: string;
   seconds: number;
   bytes: number;
   created: number;
@@ -57,11 +61,31 @@ async function post<T>(url: string, body: unknown): Promise<T> {
 export const getConfig = () => fetch("/api/config").then((r) => r.json() as Promise<AppConfig>);
 export const getLibrary = () => fetch("/api/jobs").then((r) => r.json() as Promise<LibraryItem[]>);
 
+/**
+ * Start a slow call and poll for its answer.
+ *
+ * Browsers abort a request long before a model like opus has finished writing
+ * a script, so nothing here waits on an open connection — see `server/work.ts`.
+ */
+async function waitFor<T>(path: string, body: unknown): Promise<T> {
+  const { workId } = await post<{ workId: string }>(path, body);
+  const until = Date.now() + 20 * 60_000;
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 1500));
+    const res = await fetch(`/api/work/${workId}`);
+    if (res.status === 404) throw new Error("The engine forgot this request — try again.");
+    const data = (await res.json()) as { status?: string; result?: T; error?: string };
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    if (data.status === "done") return data.result as T;
+    if (Date.now() > until) throw new Error("Gave up waiting for the engine.");
+  }
+}
+
 export const research = (interest: string, platform: string, web: boolean) =>
-  post<{ niches: Niche[] }>("/api/research", { interest, platform, web });
+  waitFor<{ niches: Niche[] }>("/api/research", { interest, platform, web });
 
 export const writeScript = (idea: string, seconds: number, tone: string, language: string) =>
-  post<Script>("/api/script", { idea, seconds, tone, language });
+  waitFor<Script>("/api/script", { idea, seconds, tone, language });
 
 export const startRender = (request: unknown) =>
   post<{ jobId: string }>("/api/render", request);

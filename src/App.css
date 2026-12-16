@@ -128,6 +128,8 @@ input[type="range"] { accent-color: var(--accent); padding: 0; background: none;
 .result-side { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .result-side h3 { margin: 0; font-size: 1rem; font-family: var(--khmer); }
 .result-side p { margin: 0; font-size: .8rem; }
+.result-side .cover { display: block; line-height: 0; }
+.result-side .cover img { width: 96px; border-radius: var(--r); border: 1px solid var(--border); }
 
 .library { width: 100%; border-collapse: collapse; font-size: .82rem; }
 .library td { padding: 9px 8px; border-top: 1px solid var(--border); vertical-align: middle; }

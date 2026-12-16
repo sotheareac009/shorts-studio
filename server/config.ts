@@ -8,18 +8,73 @@
  */
 
 import { execFile } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { promisify } from "node:util";
 import path from "node:path";
 import { ffmpegInfo } from "./ffmpeg.ts";
-import { POLLEN_PER_IMAGE, pollenBalance } from "./images.ts";
+import { pollenBalance, pollenPerImage } from "./images.ts";
 import { fileURLToPath } from "node:url";
 
 const run = promisify(execFile);
 
-export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+/**
+ * The project folder, found rather than assumed.
+ *
+ * `../` from this file is right when it runs from source and wrong when it
+ * runs from `dist/server`, where it lands on `dist` — and everything hangs
+ * off this: the .env, the fonts the captions are burned with, the folder of
+ * finished videos. Built and started with `npm start`, the engine quietly
+ * read a .env that was not there, drew captions without Kantumruy Pro, and
+ * presented an empty library. So the root is located by walking up until a
+ * package.json appears, which is true however it was started.
+ */
+function findRoot(from: string): string {
+  let here = from;
+  for (let up = 0; up < 6; up++) {
+    if (existsSync(path.join(here, "package.json"))) return here;
+    const above = path.dirname(here);
+    if (above === here) break;
+    here = above;
+  }
+  return path.resolve(from, "..");
+}
+
+export const ROOT = findRoot(path.dirname(fileURLToPath(import.meta.url)));
+
+/** The Python helpers, which are not compiled and so stay in the source tree. */
+export const PYTHON_DIR = path.join(ROOT, "server", "python");
 export const VIDEO_DIR = path.join(ROOT, "data", "videos");
+/**
+ * Motion films live apart from the picture videos.
+ *
+ * The folder is the library, and the two kinds are not the same thing: a
+ * motion film has no pictures and no caption file, and its script is a
+ * different shape. Keeping them in one folder would put a film in the Shorts
+ * library, where opening it would try to restore a workbench it was never
+ * made in.
+ */
+export const MOTION_DIR = path.join(ROOT, "data", "motion");
+/**
+ * Explainers made by the motion-graphics skills, in a folder of their own.
+ *
+ * They are not made the way anything else here is — the model writes the
+ * animation and renders it — so they do not share a library with the films
+ * this engine draws itself.
+ */
+export const EXPLAINER_DIR = path.join(ROOT, "data", "explainers");
 export const WORK_DIR = path.join(ROOT, "data", "work");
+/**
+ * Signed-in browser profiles for Facebook and TikTok.
+ *
+ * Apart from `data/work` on purpose. Work is scratch — every render makes a
+ * folder there and deletes it on the way out, and anyone tidying up would
+ * reasonably empty the whole thing. These are sessions somebody signed in to
+ * by hand and expects to sign in to once, so they live somewhere that reads
+ * as permanent. Inside `data/`, which .gitignore covers, because a session
+ * cookie is a credential.
+ */
+export const ACCOUNT_DIR = path.join(ROOT, "data", "accounts");
+export const PICTURE_DIR = path.join(ROOT, "data", "pictures");
 export const FONT_DIR = path.join(ROOT, "assets", "fonts");
 
 /** A .env read by hand: one file, five keys, no dependency worth adding. */
@@ -45,6 +100,11 @@ export const env = {
   pollinationsModel: "microsoft/mai-image-2.6-flash",
   voiceUrl: "http://127.0.0.1:8008",
   claudeModel: "sonnet",
+  /** "local" draws on this Mac with FLUX.2 Klein; "pollinations" buys them. */
+  imageProvider: "pollinations",
+  imageModel: "mlx-community/flux2-klein-4b-8bit",
+  imageSteps: 4,
+  imageCacheGb: 6,
 };
 
 /**
@@ -63,6 +123,10 @@ export function reloadEnv(): void {
   env.pollinationsModel = pick("POLLINATIONS_MODEL", "microsoft/mai-image-2.6-flash");
   env.voiceUrl = pick("VOICE_STUDIO_URL", "http://127.0.0.1:8008").replace(/\/$/, "");
   env.claudeModel = pick("CLAUDE_MODEL", "sonnet");
+  env.imageProvider = pick("IMAGE_PROVIDER", "pollinations");
+  env.imageModel = pick("IMAGE_MODEL", "mlx-community/flux2-klein-4b-8bit");
+  env.imageSteps = Number(pick("IMAGE_STEPS", "4"));
+  env.imageCacheGb = Number(pick("IMAGE_CACHE_GB", "6"));
 }
 reloadEnv();
 
@@ -171,6 +235,24 @@ async function voiceStatus(): Promise<AppConfig["voice"]> {
  * screen full of flat colour after several minutes of work.
  */
 async function imageStatus(): Promise<Capability> {
+  if (env.imageProvider === "local") {
+    const { localReady } = await import("./images.ts");
+    return localReady()
+      ? {
+          ok: true,
+          detail:
+            `Drawn on this Mac with ${env.imageModel} at ${env.imageSteps} steps — ` +
+            `no cost per image, nothing leaves the machine.`,
+        }
+      : {
+          ok: false,
+          detail:
+            `IMAGE_PROVIDER is "local" but mflux is not installed in .venv-image. ` +
+            `Scenes will get a plain coloured field instead of a picture — nothing ` +
+            `is bought. Install it with: python3 -m venv .venv-image && ` +
+            `.venv-image/bin/pip install mflux`,
+        };
+  }
   if (!env.pollinationsKey) {
     return {
       ok: true,
@@ -179,17 +261,17 @@ async function imageStatus(): Promise<Capability> {
         "pollinations.ai watermark. A key removes both.",
     };
   }
-  const balance = await pollenBalance();
+  const [balance, perImage] = await Promise.all([pollenBalance(), pollenPerImage()]);
   if (balance === null) {
     return { ok: true, detail: `Pollinations, full size, model ${env.pollinationsModel}` };
   }
-  const images = Math.floor(balance / POLLEN_PER_IMAGE);
+  const images = Math.floor(balance / perImage);
   if (images < 1) {
     return {
       ok: false,
       detail:
         `Pollen balance is ${balance.toFixed(4)} — not enough for one image ` +
-        `(each costs about ${POLLEN_PER_IMAGE} at 1088×1920). Scenes still get real pictures, but ` +
+        `(each costs about ${perImage} at 1088×1920). Scenes still get real pictures, but ` +
         `from the free endpoint: 576×1024, upscaled, with a pollinations.ai ` +
         `watermark. Top up at https://enter.pollinations.ai/top-up`,
     };
@@ -198,6 +280,6 @@ async function imageStatus(): Promise<Capability> {
     ok: true,
     detail:
       `Pollinations full size, ${env.pollinationsModel} — ` +
-      `${balance.toFixed(2)} pollen left, about ${images} images`,
+      `${balance.toFixed(3)} pollen left, about ${images} images at ${perImage} each`,
   };
 }

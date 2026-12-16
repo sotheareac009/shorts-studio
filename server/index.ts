@@ -5,15 +5,41 @@
 
 import Fastify from "fastify";
 import fastifyStatic from "@fastify/static";
+import fastifyMultipart from "@fastify/multipart";
 import { mkdir } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { env, readConfig, VIDEO_DIR, WORK_DIR } from "./config.ts";
-import { askJson, LlmError } from "./llm.ts";
-import { NicheSchema, researchPrompt, ScriptSchema, scriptPrompt } from "./prompts.ts";
+import { fileURLToPath } from "node:url";
+import { env, readConfig, EXPLAINER_DIR, MOTION_DIR, PICTURE_DIR, VIDEO_DIR, WORK_DIR } from "./config.ts";
+import { whyNotUsable } from "./deliver.ts";
+import { askJson } from "./llm.ts";
+import { NicheSchema, researchPrompt, type Script } from "./prompts.ts";
 import { listVoices, speak } from "./voiceStudio.ts";
 import * as queue from "./jobs.ts";
 import * as library from "./library.ts";
-import type { RenderRequest } from "./render.ts";
+import * as films from "./motion/library.ts";
+import * as social from "./social/plan.ts";
+import * as browser from "./social/browser.ts";
+import * as socialRun from "./social/run.ts";
+import * as post from "./social/post.ts";
+import * as socialShots from "./social/steps.ts";
+import * as filmStyles from "./motion/styles.ts";
+import * as explainers from "./explainer/run.ts";
+import { narrate, type VoiceRequest } from "./explainer/voice.ts";
+import { retime } from "./explainer/retime.ts";
+import { renderMotion, type MotionRenderRequest } from "./motion/render.ts";
+import * as work from "./work.ts";
+import { type RenderRequest } from "./render.ts";
+import { renderBatch, pickIdeas, type BatchRequest } from "./batch.ts";
+import { renderLanguages, pickLanguages } from "./languages.ts";
+import { retell } from "./retell.ts";
+import { dub, type DubRequest } from "./dub.ts";
+import * as pictures from "./picture.ts";
+import { write as writeScript } from "./script.ts";
+import * as scenes from "./scenes.ts";
+import { localReady } from "./images.ts";
+import { createWriteStream, existsSync, statSync } from "node:fs";
+import { pipeline as streamTo } from "node:stream/promises";
 
 const app = Fastify({ logger: false, bodyLimit: 2 << 20 });
 
@@ -35,9 +61,49 @@ app.addHook("onRequest", async (request, reply) => {
 
 await mkdir(VIDEO_DIR, { recursive: true });
 await mkdir(WORK_DIR, { recursive: true });
+await mkdir(PICTURE_DIR, { recursive: true });
+await mkdir(MOTION_DIR, { recursive: true });
+await mkdir(EXPLAINER_DIR, { recursive: true });
 
 // Finished videos are served straight from where they were written.
 await app.register(fastifyStatic, { root: VIDEO_DIR, prefix: "/videos/" });
+// Pictures drawn on this machine, served from where they were written.
+await app.register(fastifyStatic, {
+  root: scenes.SCENE_DIR,
+  prefix: "/scenes/",
+  decorateReply: false,
+});
+await app.register(fastifyStatic, {
+  root: PICTURE_DIR,
+  prefix: "/pictures/",
+  decorateReply: false, // the first static plugin already added sendFile
+});
+// Motion films, in their own folder for their own reasons — see config.
+await app.register(fastifyStatic, {
+  root: MOTION_DIR,
+  prefix: "/motion/",
+  decorateReply: false,
+});
+// Explainers the skill wrote, and the pages they were rendered from.
+await app.register(fastifyStatic, {
+  root: EXPLAINER_DIR,
+  prefix: "/explainers/",
+  decorateReply: false,
+});
+// A picture of the page where a posting run stopped, so what went wrong can
+// be seen rather than guessed at. Written only by the social module.
+await mkdir(socialShots.SHOT_DIR, { recursive: true });
+await app.register(fastifyStatic, {
+  root: socialShots.SHOT_DIR,
+  prefix: "/social-shots/",
+  decorateReply: false,
+});
+// A video to dub arrives as an upload; 600 MB is more than any short needs.
+await app.register(fastifyMultipart, { limits: { fileSize: 600 * 1024 * 1024, files: 1 } });
+
+/** A platform name that is really one of ours. */
+const isPlatform = (name: unknown): name is social.Platform =>
+  name === "facebook" || name === "tiktok";
 
 /** Turn any thrown thing into one sentence a person can act on. */
 function problem(e: unknown): string {
@@ -55,18 +121,17 @@ app.get("/api/voices", async (_request, reply) => {
   }
 });
 
-app.post("/api/research", async (request, reply) => {
+app.post("/api/research", async (request) => {
   const body = request.body as { interest?: string; platform?: string; web?: boolean };
-  try {
-    const result = await askJson(
-      researchPrompt(body.interest ?? "", body.platform ?? "TikTok", !!body.web),
-      NicheSchema,
-      { web: !!body.web, timeoutMs: body.web ? 420_000 : 180_000 },
-    );
-    return result;
-  } catch (e) {
-    return reply.code(e instanceof LlmError ? 502 : 500).send({ error: problem(e) });
-  }
+  return {
+    workId: work.start(
+      askJson(
+        researchPrompt(body.interest ?? "", body.platform ?? "TikTok", !!body.web),
+        NicheSchema,
+        { web: !!body.web, timeoutMs: body.web ? 900_000 : 300_000 },
+      ),
+    ),
+  };
 });
 
 app.post("/api/script", async (request, reply) => {
@@ -77,20 +142,44 @@ app.post("/api/script", async (request, reply) => {
     language?: string;
   };
   if (!body.idea?.trim()) return reply.code(400).send({ error: "No idea to write about." });
-  try {
-    return await askJson(
-      scriptPrompt({
-        idea: body.idea.trim(),
-        seconds: Math.min(90, Math.max(15, Number(body.seconds) || 45)),
-        tone: body.tone?.trim() || "Clear and confident",
-        language: body.language?.trim() || "English",
-      }),
-      ScriptSchema,
-      { timeoutMs: 300_000 },
-    );
-  } catch (e) {
-    return reply.code(e instanceof LlmError ? 502 : 500).send({ error: problem(e) });
-  }
+  const ask = {
+    idea: body.idea.trim(),
+    // Up to five minutes. Past ninety seconds the script is written in
+    // parts rather than in one reply — see script.ts.
+    seconds: Math.min(300, Math.max(15, Number(body.seconds) || 45)),
+    tone: body.tone?.trim() || "Clear and confident",
+    language: body.language?.trim() || "English",
+  };
+  return {
+    workId: work.start(writeScript(ask)),
+  };
+});
+
+/**
+ * The same script, said in another language — see retell.ts.
+ *
+ * Its own route rather than only a step inside a render, because the page
+ * shows every language's script before anything is rendered: a retelling you
+ * cannot read is a retelling you cannot fix, and fixing it afterwards means
+ * rendering twice.
+ */
+app.post("/api/retell", async (request, reply) => {
+  const body = request.body as { script?: Script; from?: string; to?: string };
+  if (!body?.script?.scenes?.length) return reply.code(400).send({ error: "No script to say again." });
+  const to = body.to?.trim();
+  if (!to) return reply.code(400).send({ error: "No language to say it in." });
+  return {
+    workId: work.start(retell(body.script, body.from?.trim() || "English", to)),
+  };
+});
+
+/** How a slow call is collected. See `work.ts`. */
+app.get("/api/work/:id", async (request, reply) => {
+  const { id } = request.params as { id: string };
+  const found = work.get(id);
+  if (!found) return reply.code(404).send({ error: "That request is no longer being tracked." });
+  if (found.status === "error") return reply.code(502).send({ error: found.error });
+  return { status: found.status, result: found.result };
 });
 
 /** A couple of seconds of a voice, so one can be chosen by ear. */
@@ -111,12 +200,129 @@ app.post("/api/voice-preview", async (request, reply) => {
 });
 
 app.post("/api/render", async (request, reply) => {
-  const body = request.body as RenderRequest;
+  const body = request.body as RenderRequest & {
+    languages?: string[];
+    scripts?: { language: string; script: Script }[];
+  };
   if (!body?.script?.scenes?.length) return reply.code(400).send({ error: "No script to render." });
   const config = await readConfig();
   if (!config.ffmpeg.ok) return reply.code(503).send({ error: config.ffmpeg.detail });
   if (!config.voice.ok) return reply.code(503).send({ error: config.voice.detail });
-  const job = queue.create(body);
+  // Names from the page become paths here, checked, or not at all.
+  let images: (string | undefined)[] | undefined;
+  if (body.images?.length) {
+    if (body.images.length !== body.script.scenes.length) {
+      return reply.code(400).send({
+        error: "The pictures do not match the script — draw the images again.",
+      });
+    }
+    try {
+      images = await scenes.resolve(body.images);
+    } catch (e) {
+      return reply.code(400).send({ error: problem(e) });
+    }
+  }
+  // A destination is checked here, not when the render ends: a mistyped folder
+  // found twenty minutes later is twenty minutes of GPU spent on a video that
+  // did not land where it was asked to go.
+  if (body.saveTo?.trim()) {
+    const why = await whyNotUsable(body.saveTo);
+    if (why) return reply.code(400).send({ error: why });
+  }
+  // One language or several, the same handler and the same job: with one
+  // the runner is a thin wrapper around the render this route always did,
+  // and with several it renders the script again per language over the same
+  // pictures. See languages.ts.
+  const languages = pickLanguages(body.languages, body.language ?? "");
+  const job = queue.create(
+    languages.length > 1 ? `${body.script.title} ×${languages.length}` : body.script.title,
+    (id, log, signal, step, part) =>
+      renderLanguages({ ...body, images, languages }, id, log, signal, step, part),
+  );
+  return { jobId: job.id, languages: languages.length };
+});
+
+/**
+ * Dub an uploaded video into another language.
+ *
+ * The file is streamed to disk rather than held in memory: a minute of 1080p
+ * is tens of megabytes, and the pipeline wants a path anyway.
+ */
+/**
+ * A list of ideas, a video each — see batch.ts.
+ *
+ * Separate from `/api/render` rather than a flag on it: that route renders a
+ * script the page has already written and is holding, and this one is given
+ * no scripts at all. Sharing them would mean one handler where half the body
+ * is meaningless whichever way it is called.
+ */
+app.post("/api/batch", async (request, reply) => {
+  const body = request.body as Partial<BatchRequest>;
+  const ideas = pickIdeas(body?.ideas);
+  if (!ideas.length) return reply.code(400).send({ error: "No ideas to make videos from." });
+  const config = await readConfig();
+  if (!config.ffmpeg.ok) return reply.code(503).send({ error: config.ffmpeg.detail });
+  if (!config.voice.ok) return reply.code(503).send({ error: config.voice.detail });
+  const ask = {
+    ...body,
+    ideas,
+    // The same bounds the one-video route holds a length to.
+    seconds: Math.min(300, Math.max(15, Number(body.seconds) || 45)),
+    tone: body.tone?.trim() || "Clear and confident",
+    language: body.language?.trim() || "English",
+    languages: pickLanguages(body.languages, body.language?.trim() || "English"),
+  } as BatchRequest;
+  // Worth even more here than on one video: a bad folder would cost the whole
+  // list rather than one render. See the same check on /api/render.
+  if (ask.saveTo?.trim()) {
+    const why = await whyNotUsable(ask.saveTo);
+    if (why) return reply.code(400).send({ error: why });
+  }
+  const wanted = ideas.length * ask.languages!.length;
+  const job = queue.create(
+    `${wanted} video${wanted > 1 ? "s" : ""}`,
+    (id, log, signal, step, part) => renderBatch(ask, id, log, signal, step, part),
+  );
+  return { jobId: job.id, ideas: ideas.length, languages: ask.languages!.length };
+});
+
+app.post("/api/dub", async (request, reply) => {
+  const upload = await request.file();
+  if (!upload) return reply.code(400).send({ error: "No video was uploaded." });
+
+  const fields = upload.fields as Record<string, { value?: string } | undefined>;
+  const field = (name: string, fallback: string) =>
+    (fields[name]?.value ?? fallback).toString();
+
+  const config = await readConfig();
+  if (!config.ffmpeg.ok) return reply.code(503).send({ error: config.ffmpeg.detail });
+  if (!config.voice.ok) return reply.code(503).send({ error: config.voice.detail });
+
+  await mkdir(path.join(WORK_DIR, "uploads"), { recursive: true });
+  const safe = upload.filename.replace(/[^\w.\- ]+/g, "_").slice(-80) || "upload.mp4";
+  const source = path.join(WORK_DIR, "uploads", `${Date.now()}-${safe}`);
+  await streamTo(upload.file, createWriteStream(source));
+  if (upload.file.truncated) {
+    return reply.code(413).send({ error: "That video is larger than 600 MB." });
+  }
+
+  const body: DubRequest = {
+    source,
+    spokenIn: field("source", "auto"),
+    language: field("language", "Khmer"),
+    voice: {
+      key: field("voice", "male"),
+      style: field("style", ""),
+      pace: field("pace", "natural"),
+      mastering: field("mastering", "broadcast"),
+    },
+    keepMusic: field("keepMusic", "true") !== "false",
+    model: field("model", "openai/whisper-small.en"),
+  };
+
+  const job = queue.create(safe.replace(/\.[^.]+$/, ""), (id, log, signal) =>
+    dub(body, id, log, signal),
+  );
   return { jobId: job.id };
 });
 
@@ -167,6 +373,229 @@ app.get("/api/jobs/:id/events", async (request, reply) => {
 
 app.get("/api/jobs", async () => library.list());
 
+/**
+ * Where a finished file actually is on disk.
+ *
+ * The desktop app needs this because a webview cannot be asked to download a
+ * file: WKWebView ignores the `download` attribute, so an anchor pointing at a
+ * 15 MB video navigates the app's own window to it instead. With the path, the
+ * app can show the file in Finder, which is what a person wants anyway.
+ */
+app.get("/api/videos/:file/path", async (request, reply) => {
+  const { file } = request.params as { file: string };
+  // Only ever a plain filename inside the videos directory.
+  if (file.includes("/") || file.includes("..")) {
+    return reply.code(400).send({ error: "Bad filename." });
+  }
+  const full = path.join(VIDEO_DIR, file);
+  if (!existsSync(full)) return reply.code(404).send({ error: "No such file." });
+  return { path: full };
+});
+
+
+/* ── Pictures ────────────────────────────────────────────────────────────
+ *
+ * One picture from one line of text. It is a job rather than a plain request
+ * because a picture takes about forty seconds and WKWebView gives up on a
+ * request at sixty, and because it has to queue behind a render using the
+ * same GPU.
+ */
+app.get("/api/pictures", async () => ({
+  sizes: Object.entries(pictures.SIZES).map(([key, s]) => ({
+    key,
+    label: s.label,
+    width: s.w,
+    height: s.h,
+  })),
+  model: env.imageModel,
+  steps: env.imageSteps,
+  // Whether the model is actually installed, not merely configured.
+  ready: localReady(),
+  items: await pictures.list(),
+}));
+
+app.post("/api/picture", async (request, reply) => {
+  const body = request.body as pictures.PictureRequest;
+  if (!body?.prompt?.trim()) return reply.code(400).send({ error: "Type what you want drawn." });
+  const job = queue.create(
+    body.prompt.trim().slice(0, 70),
+    (_id, log, signal) => pictures.draw(body, log, signal),
+  );
+  return { jobId: job.id };
+});
+
+
+/**
+ * A poster: real type at an exact size, the model used only for a background.
+ */
+app.post("/api/poster", async (request, reply) => {
+  const body = request.body as Parameters<typeof pictures.drawPoster>[0];
+  if (!body?.heading?.trim()) return reply.code(400).send({ error: "A poster needs a heading." });
+  const job = queue.create(
+    body.heading.trim().slice(0, 70),
+    (_id, log, signal) => pictures.drawPoster(body, log, signal),
+  );
+  return { jobId: job.id };
+});
+
+
+/**
+ * A picture to put on a poster — a product shot, a screenshot, a logo.
+ *
+ * Kept in the work folder rather than the gallery: it is an ingredient, not
+ * something made here. The name it is given is ours, never the uploaded one,
+ * so a crafted filename cannot reach outside the folder.
+ */
+app.post("/api/upload", async (request, reply) => {
+  const upload = await request.file();
+  if (!upload) return reply.code(400).send({ error: "No file was uploaded." });
+  const kind = (upload.mimetype || "").toLowerCase();
+  const sound = kind.startsWith("audio/") || kind === "application/ogg";
+  if (!kind.startsWith("image/") && !sound) {
+    return reply.code(400).send({ error: "That is neither a picture nor a sound file." });
+  }
+  const ext = sound
+    ? kind.includes("mpeg") || kind.includes("mp3")
+      ? "mp3"
+      : kind.includes("wav")
+        ? "wav"
+        : kind.includes("aac") || kind.includes("mp4") || kind.includes("m4a")
+          ? "m4a"
+          : "ogg"
+    : kind.includes("png")
+      ? "png"
+      : kind.includes("webp")
+        ? "webp"
+        : "jpg";
+  const dir = path.join(WORK_DIR, "uploads");
+  await mkdir(dir, { recursive: true });
+  const full = path.join(dir, `${randomUUID().replace(/-/g, "").slice(0, 16)}.${ext}`);
+  await streamTo(upload.file, createWriteStream(full));
+  if (upload.file.truncated) {
+    return reply.code(413).send({ error: "That image is too large." });
+  }
+  return { path: full };
+});
+
+
+/* ── Scene pictures, made before the video ───────────────────────────────
+ *
+ * The three steps of making a video are now three requests: write the
+ * script, draw its pictures, then render. The middle one exists so a picture
+ * that disappoints can be redrawn on its own, instead of being discovered in
+ * a finished video that took half an hour.
+ */
+app.post("/api/scene-images", async (request, reply) => {
+  const body = request.body as { script?: Script; style?: string; project?: string };
+  if (!body?.script?.scenes?.length) return reply.code(400).send({ error: "No script yet." });
+  const config = await readConfig();
+  if (!config.images.ok) return reply.code(503).send({ error: config.images.detail });
+  const project = /^[0-9a-f]{16}$/.test(body.project ?? "") ? body.project! : scenes.newProject();
+  const job = queue.create(
+    `Pictures for ${body.script.title}`.slice(0, 70),
+    async (_id, log, signal, step) => {
+      const shots = await scenes.drawAll(project, body.script!, body.style ?? "", log, signal, step);
+      return { project, shots };
+    },
+  );
+  return { jobId: job.id, project };
+});
+
+/** One scene again, with a different seed or a changed description. */
+app.post("/api/scene-image", async (request, reply) => {
+  const body = request.body as {
+    project?: string;
+    index?: number;
+    prompt?: string;
+    style?: string;
+    seed?: number;
+  };
+  if (!/^[0-9a-f]{16}$/.test(body?.project ?? "")) {
+    return reply.code(400).send({ error: "Draw the images first." });
+  }
+  if (!body?.prompt?.trim()) return reply.code(400).send({ error: "That scene has no description." });
+  const index = Number(body.index);
+  if (!Number.isInteger(index) || index < 0 || index > 199) {
+    return reply.code(400).send({ error: "No such scene." });
+  }
+  const job = queue.create(`Scene ${index + 1} again`, (_id, log, signal) =>
+    scenes.drawOne(
+      body.project!,
+      index,
+      body.prompt!.trim(),
+      body.style ?? "",
+      body.seed,
+      log,
+      signal,
+    ),
+  );
+  return { jobId: job.id };
+});
+
+
+/** One scene spoken on its own, so it can be heard before the whole render. */
+app.post("/api/scene-voice", async (request, reply) => {
+  const body = request.body as {
+    project?: string;
+    index?: number;
+    text?: string;
+    voice?: scenes.VoiceSettings;
+  };
+  // A project is made here when there is not one yet. Speaking a line must
+  // not require having drawn pictures first: they are two independent stages
+  // and either can be done on its own, or neither.
+  const project = /^[0-9a-f]{16}$/.test(body?.project ?? "")
+    ? body.project!
+    : scenes.newProject();
+  if (!body?.text?.trim()) return reply.code(400).send({ error: "That scene has no words." });
+  const index = Number(body.index);
+  if (!Number.isInteger(index) || index < 0 || index > 199) {
+    return reply.code(400).send({ error: "No such scene." });
+  }
+  const config = await readConfig();
+  if (!config.voice.ok) return reply.code(503).send({ error: config.voice.detail });
+  const v = body.voice;
+  const job = queue.create(`Scene ${index + 1} spoken`, (_id, log) =>
+    scenes.speakOne(project, index, body.text!.trim(), {
+      key: v?.key || "male",
+      style: v?.style ?? "",
+      energy: Number(v?.energy ?? 3),
+      pace: v?.pace || "natural",
+      mastering: v?.mastering || "broadcast",
+      speed: Number(v?.speed ?? 1),
+    }, log),
+  );
+  return { jobId: job.id, project };
+});
+
+/** Where a picture is on disk, so the app can show it in Finder. */
+app.get("/api/pictures/:file/path", async (request, reply) => {
+  const { file } = request.params as { file: string };
+  if (file.includes("/") || file.includes("..")) {
+    return reply.code(400).send({ error: "Bad filename." });
+  }
+  const full = path.join(PICTURE_DIR, file);
+  if (!existsSync(full)) return reply.code(404).send({ error: "No such file." });
+  return { path: full };
+});
+
+app.delete("/api/pictures/:id", async (request) => {
+  const { id } = request.params as { id: string };
+  return { removed: await pictures.remove(id) };
+});
+
+/**
+ * Stop something that is running.
+ *
+ * Separate from DELETE on purpose: that one also removes the finished video,
+ * which is the last thing anyone wants from a button pressed a moment after
+ * the render finished.
+ */
+app.post("/api/jobs/:id/cancel", async (request) => {
+  const { id } = request.params as { id: string };
+  return { cancelled: queue.cancel(id) };
+});
+
 app.delete("/api/jobs/:id", async (request) => {
   const { id } = request.params as { id: string };
   queue.cancel(id);
@@ -174,9 +603,288 @@ app.delete("/api/jobs/:id", async (request) => {
   return { removed };
 });
 
+/* ── Motion films ─────────────────────────────────────────────────────────
+ *
+ * The other kind of video: no pictures, no image model, no GPU — a page in a
+ * headless browser, photographed frame by frame. It keeps its own folder and
+ * its own list, so nothing here can reach the Shorts library.
+ */
+app.get("/api/motion/videos", async () => films.list());
+
+app.post("/api/motion", async (request, reply) => {
+  const body = request.body as MotionRenderRequest;
+  if (!body?.script?.scenes?.length && !body?.idea?.trim()) {
+    return reply.code(400).send({ error: "Type what the video is about." });
+  }
+  const config = await readConfig();
+  if (!config.ffmpeg.ok) return reply.code(503).send({ error: config.ffmpeg.detail });
+  if (!config.voice.ok) return reply.code(503).send({ error: config.voice.detail });
+  const name = body.script?.title ?? body.idea?.trim().slice(0, 70) ?? "motion";
+  const job = queue.create(name, (id, log, signal) => renderMotion(body, id, log, signal));
+  return { jobId: job.id };
+});
+
+/* Saved styles: a film that came out right, kept as the house style. */
+app.get("/api/motion/styles", async () => filmStyles.list());
+
+app.post("/api/motion/styles", async (request, reply) => {
+  const body = request.body as { name?: string; look?: string; design?: unknown };
+  if (!body?.name?.trim()) return reply.code(400).send({ error: "Give the style a name." });
+  if (!body.look || !body.design) return reply.code(400).send({ error: "Nothing to save yet." });
+  try {
+    return await filmStyles.save(body as Parameters<typeof filmStyles.save>[0]);
+  } catch (e) {
+    return reply.code(400).send({ error: problem(e) });
+  }
+});
+
+app.delete("/api/motion/styles/:name", async (request) => {
+  const { name } = request.params as { name: string };
+  return filmStyles.remove(decodeURIComponent(name));
+});
+
+app.get("/api/motion/videos/:file/path", async (request, reply) => {
+  const { file } = request.params as { file: string };
+  if (file.includes("/") || file.includes("..")) {
+    return reply.code(400).send({ error: "Bad filename." });
+  }
+  const full = path.join(MOTION_DIR, file);
+  if (!existsSync(full)) return reply.code(404).send({ error: "No such file." });
+  return { path: full };
+});
+
+app.delete("/api/motion/videos/:id", async (request, reply) => {
+  const { id } = request.params as { id: string };
+  return (await films.remove(id)) ? { ok: true } : reply.code(404).send({ error: "No such film." });
+});
+
+/* ── Explainers ───────────────────────────────────────────────────────────
+ *
+ * The one part of this engine that does not draw anything: Claude Code is
+ * given the brief, a folder and the motion-graphics skills, and writes the
+ * animation itself. See server/explainer/run.ts for what it is allowed to do.
+ */
+app.get("/api/explainers", async () => ({
+  styles: Object.entries(explainers.STYLES).map(([key, s]) => ({ key, ...s })),
+  items: await explainers.list(),
+}));
+
+app.post("/api/explainer", async (request, reply) => {
+  const body = request.body as explainers.ExplainerRequest;
+  if (!body?.idea?.trim()) return reply.code(400).send({ error: "Say what the video is about." });
+  const config = await readConfig();
+  if (!config.claude.ok) return reply.code(503).send({ error: config.claude.detail });
+  if (!config.ffmpeg.ok) return reply.code(503).send({ error: config.ffmpeg.detail });
+  const job = queue.create(body.idea.trim().slice(0, 70), async (id, log, signal) => {
+    const made = await explainers.runExplainer(body, id, log, signal);
+    // The voice, in the same job, so one button gives a finished video.
+    if (!body.voiceover?.voice?.key) return made;
+    // A lesson has already spoken it, and drew its picture to the voice
+    // rather than the other way round — see lesson/render.ts. Everything else
+    // is drawn first and spoken after, which is what follows.
+    if (body.style === "explainer-lesson") return made;
+    log("");
+    log(`Now the ${body.voiceover.language} voice…`);
+    return narrate({ ...body.voiceover, id: made.id }, id, log, signal);
+  });
+  return { jobId: job.id };
+});
+
+app.post("/api/explainer/brief", async (request, reply) => {
+  const body = request.body as { idea?: string; format?: string };
+  if (!body?.idea?.trim()) return reply.code(400).send({ error: "Type the idea first." });
+  return { workId: work.start(explainers.suggest(body.idea, body.format ?? "9:16")) };
+});
+
+/**
+ * A voice over an explainer that is already finished.
+ *
+ * The frames do not change — this writes a narration against the beat sheet
+ * the video was built from, speaks it in one of your voices, and mixes it
+ * over the sound the video already has.
+ */
+app.post("/api/explainer/:id/voice", async (request, reply) => {
+  const { id } = request.params as { id: string };
+  const body = request.body as Partial<VoiceRequest>;
+  if (!body?.voice?.key) return reply.code(400).send({ error: "Pick a voice first." });
+  const config = await readConfig();
+  if (!config.voice.ok) return reply.code(503).send({ error: config.voice.detail });
+  const job = queue.create(`voice: ${id}`, (jobId, log, signal) =>
+    narrate({ ...body, id, voice: body.voice! } as VoiceRequest, jobId, log, signal),
+  );
+  return { jobId: job.id };
+});
+
+/**
+ * The same film at a different speed.
+ *
+ * Not a re-write: the page it was drawn from is kept, and every frame of it
+ * is a function of time, so the animation is simply sampled on a different
+ * clock. No model is involved.
+ */
+app.post("/api/explainer/:id/retime", async (request, reply) => {
+  const { id } = request.params as { id: string };
+  const body = request.body as { speed?: number };
+  const speed = Number(body?.speed);
+  if (!Number.isFinite(speed) || speed <= 0) {
+    return reply.code(400).send({ error: "Say how much faster or slower." });
+  }
+  const config = await readConfig();
+  if (!config.ffmpeg.ok) return reply.code(503).send({ error: config.ffmpeg.detail });
+  const job = queue.create(`${speed}x: ${id}`, (jobId, log, signal) =>
+    retime({ id, speed }, jobId, log, signal),
+  );
+  return { jobId: job.id };
+});
+
+/** The narration a voiced explainer was made from, for editing. */
+app.get("/api/explainer/:id/narration", async (request, reply) => {
+  const { id } = request.params as { id: string };
+  if (id.includes("/") || id.includes("..")) {
+    return reply.code(400).send({ error: "Bad name." });
+  }
+  const file = path.join(EXPLAINER_DIR, `${id}.json`);
+  if (!existsSync(file)) return reply.code(404).send({ error: "No such explainer." });
+  try {
+    const saved = JSON.parse(await (await import("node:fs/promises")).readFile(file, "utf8")) as {
+      narration?: { at: number; say: string }[];
+    };
+    return { lines: saved.narration ?? [] };
+  } catch {
+    return { lines: [] };
+  }
+});
+
+app.get("/api/explainers/:file/path", async (request, reply) => {
+  const { file } = request.params as { file: string };
+  if (file.includes("/") || file.includes("..")) {
+    return reply.code(400).send({ error: "Bad filename." });
+  }
+  const full = path.join(EXPLAINER_DIR, file);
+  if (!existsSync(full)) return reply.code(404).send({ error: "No such file." });
+  return { path: full };
+});
+
+/* ── Facebook and TikTok ─────────────────────────────────────────────────
+ *
+ * Neither will let an individual upload through an API: both gate it behind
+ * an app review with a business verification behind it. So these drive the
+ * page a person would use, in a browser window that stays visible — which is
+ * also how the right Page or account gets chosen, by hand, by whoever owns
+ * it. See server/social.
+ */
+
+app.get("/api/social/state", async () => ({
+  platforms: await Promise.all(
+    social.PLATFORMS.map(async (where) => ({
+      key: where.key,
+      label: where.label,
+      captionMax: where.captionMax,
+      soonest: where.soonest,
+      furthest: where.furthest,
+      signedIn: await browser.signedIn(where.key),
+      open: browser.isOpen(where.key),
+    })),
+  ),
+  busy: socialRun.busy(),
+}));
+
+/** Open a window so somebody can sign in, or switch to another account. */
+app.post("/api/social/open", async (request, reply) => {
+  const { platform } = request.body as { platform?: string };
+  if (!isPlatform(platform)) return reply.code(400).send({ error: "Which platform?" });
+  try {
+    await post.openFor(platform);
+    return { ok: true };
+  } catch (e) {
+    return reply.code(500).send({ error: problem(e) });
+  }
+});
+
+/** Shut the window, leaving the session signed in. */
+app.post("/api/social/close", async (request, reply) => {
+  const { platform } = request.body as { platform?: string };
+  if (!isPlatform(platform)) return reply.code(400).send({ error: "Which platform?" });
+  await browser.close(platform);
+  return { ok: true };
+});
+
+/** Forget a platform entirely — the profile folder goes, session and all. */
+app.post("/api/social/forget", async (request, reply) => {
+  const { platform } = request.body as { platform?: string };
+  if (!isPlatform(platform)) return reply.code(400).send({ error: "Which platform?" });
+  await browser.signOut(platform);
+  return { ok: true };
+});
+
+app.post("/api/social/publish", async (request, reply) => {
+  const body = request.body as Partial<post.Ask>;
+  const posts = Array.isArray(body.posts) ? body.posts : [];
+  const platforms = (Array.isArray(body.platforms) ? body.platforms : []).filter(isPlatform);
+  if (!posts.length) return reply.code(400).send({ error: "Nothing to post." });
+  if (!platforms.length) return reply.code(400).send({ error: "Nowhere to post it." });
+  if (socialRun.busy()) {
+    return reply.code(409).send({ error: "A posting run is already going." });
+  }
+
+  // A schedule each platform will not take is caught here, before a browser
+  // is opened — the picker would simply refuse it halfway through otherwise.
+  const times = Array.isArray(body.times) ? body.times.map(Number) : undefined;
+  if (times?.length) {
+    const now = Date.now();
+    for (const platform of platforms) {
+      const wrong = social.checkRun(times, now, social.WHERE[platform]);
+      if (wrong) return reply.code(400).send({ error: wrong });
+    }
+  }
+
+  try {
+    return { runId: post.startRun({ posts, platforms, times, aiLabel: body.aiLabel !== false }) };
+  } catch (e) {
+    return reply.code(500).send({ error: problem(e) });
+  }
+});
+
+/** How the run is going. Asked for every second or so while one is on. */
+app.get("/api/social/run", async () => socialRun.current() ?? { status: "none" });
+
+app.post("/api/social/stop", async () => ({ stopping: socialRun.askStop() }));
+
+/**
+ * Take the browser windows with us.
+ *
+ * A Chrome holding a profile folder outlives the engine that started it, and
+ * the folder is locked while it does — so the next run cannot open the same
+ * account and fails on the lock instead. In development the engine restarts
+ * on every edit, which would leave a window behind each time.
+ */
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.once(signal, () => {
+    void browser.closeAll().finally(() => process.exit(0));
+  });
+}
+
 const address = await app.listen({ port: env.port, host: "127.0.0.1" });
 const config = await readConfig();
-console.log(`shorts-studio ready at ${address}`);
+/**
+ * Say whether this is the source or a build, and how old the build is.
+ *
+ * `npm start` runs the compiled copy in dist, which does not notice edits to
+ * the source. An afternoon was lost to that: a caption fix was made, the
+ * video was rendered again, and it came back identical — because the engine
+ * answering was a build from ten minutes earlier. Nothing in the output said
+ * so. Now it does.
+ */
+const fromBuild = import.meta.url.includes("/dist/");
+let how = "from source";
+if (fromBuild) {
+  const built = statSync(fileURLToPath(import.meta.url)).mtime;
+  const minutes = Math.round((Date.now() - built.getTime()) / 60_000);
+  how =
+    `from the build made ${built.toLocaleTimeString([], { hour12: false })}` +
+    (minutes > 2 ? ` — run \`npm run build\` to pick up any edits since` : "");
+}
+console.log(`shorts-studio ready at ${address} (${how})`);
 console.log(`  ffmpeg : ${config.ffmpeg.ok ? "ok" : "NO"} — ${config.ffmpeg.detail}`);
 console.log(`  claude : ${config.claude.ok ? "ok" : "NO"} — ${config.claude.detail}`);
 console.log(`  voice  : ${config.voice.ok ? "ok" : "NO"} — ${config.voice.detail}`);

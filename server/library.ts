@@ -40,7 +40,9 @@ export async function remove(id: string): Promise<boolean> {
   const items = await list();
   const item = items.find((i) => i.id === id);
   if (!item) return false;
-  for (const file of [item.file, item.srt, item.file.replace(/\.mp4$/, ".json")]) {
+  const files = [item.file, item.srt, item.file.replace(/\.mp4$/, ".json")];
+  if (item.thumb) files.push(item.thumb);
+  for (const file of files) {
     await unlink(path.join(VIDEO_DIR, file)).catch(() => undefined);
   }
   return true;

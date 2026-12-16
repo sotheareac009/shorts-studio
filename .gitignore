@@ -2,4 +2,16 @@ node_modules/
 dist/
 data/
 .env
+# Backups of .env hold the same secrets it does.
+.env.backup-*
+.env.bak
 *.log
+
+# The local image model's virtualenv: 9 GB of weights and binaries.
+.venv-image/
+data/pictures/
+
+# Calibration shots and the style reference clip: 74 MB of scratch kept for
+# eyeballing caption sizes, not something the engine reads.
+reference/
+.DS_Store

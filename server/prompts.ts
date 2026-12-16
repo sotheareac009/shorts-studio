@@ -9,6 +9,7 @@
  */
 
 import { z } from "zod";
+import { KHMER_NARRATION_GUIDE } from "./khmerStyle.ts";
 
 export const MUSIC_MOODS = ["upbeat", "calm", "dramatic", "mysterious", "inspiring"] as const;
 
@@ -53,6 +54,120 @@ export const ScriptSchema = z.object({
 });
 export type Script = z.infer<typeof ScriptSchema>;
 
+/**
+ * Scenes for a given length: enough that the picture changes, few enough
+ * that no line is a fragment.
+ *
+ * A short holds a picture for about four and a half seconds, which is right
+ * when the whole video is under a minute and the viewer is deciding whether
+ * to stay. It is the wrong rule for a five-minute one: it would ask for
+ * sixty-seven pictures, and each picture is forty seconds of this Mac's GPU —
+ * three quarters of an hour of drawing for one video. Longer videos are also
+ * watched differently, by someone who has already decided to watch, so a
+ * picture can hold for seven seconds without the thing feeling static.
+ */
+export function plannedScenes(seconds: number): number {
+  if (seconds <= 75) return Math.max(5, Math.min(14, Math.round(seconds / 4.5)));
+  return Math.max(14, Math.min(44, Math.round(seconds / 7)));
+}
+
+/** Roughly how long this machine needs to make it, in minutes. */
+export function effortMinutes(seconds: number, khmer: boolean): number {
+  const scenes = plannedScenes(seconds);
+  const drawing = (scenes * 40) / 60; // measured: ~37-43s a picture at 4 steps
+  const speaking = seconds / (khmer ? 60 : 75); // the voice runs faster than real time
+  const stitching = 0.4 + seconds / 180;
+  return Math.round((drawing + speaking + stitching) * 10) / 10;
+}
+
+/**
+ * How fast each language is spoken, for turning a slot into a budget.
+ *
+ * Languages that do not put spaces between words cannot be budgeted in words
+ * — splitting on spaces would find one "word" per sentence and judge every
+ * line far too short, so the translation would come back at several times the
+ * length it has room for. Those are counted in characters instead, and their
+ * rates differ enormously: a Chinese character is close to a whole word,
+ * while a Khmer one is a letter.
+ *
+ * Only Khmer is measured on this engine (16 characters a second, timed across
+ * a 22-line video). The rest are reasonable figures for ordinary narration and
+ * should be re-measured if a language starts being used seriously.
+ */
+export const CHARACTER_RATES: Record<string, number> = {
+  // 13, not the 16 this started with, and not the 14.8 that was measured.
+  //
+  // Across 118 spoken lines the engine averaged 14.8 characters a second, but
+  // the spread is what matters: the slowest tenth ran at 12.2, and a line
+  // budgeted at the average is then a third longer than its slot, past what
+  // speeding it up can hide — which is how nine lines in one video came to
+  // spill into the next. Budgeting at 13 leaves an average line using 0.88 of
+  // its slot and a slow one just fitting. The cost is a slightly shorter
+  // script; the alternative is voices overlapping, which no listener forgives.
+  khmer: 13, ខ្មែរ: 13,
+  thai: 15, ไทย: 15,
+  lao: 15,
+  burmese: 12, myanmar: 12,
+  japanese: 8, 日本語: 8,
+  chinese: 5, mandarin: 5, 中文: 5,
+};
+const WORDS_PER_SECOND = 2.5;
+
+/**
+ * The rate for a language, and whether it is counted in characters.
+ *
+ * Used wherever words have to fit a number of seconds: the dub fitting a
+ * line into the slot the picture gives it, and a retelling keeping the same
+ * script about the same length in another language.
+ */
+export function speakingRate(language: string): { rate: number; counts: "characters" | "words" } {
+  const key = language.trim().toLowerCase();
+  for (const [name, rate] of Object.entries(CHARACTER_RATES)) {
+    if (key.includes(name)) return { rate, counts: "characters" };
+  }
+  return { rate: WORDS_PER_SECOND, counts: "words" };
+}
+
+/** Khmer is counted in characters, everything else in words. */
+export function isKhmer(language: string): boolean {
+  return /khmer|ខ្មែរ/i.test(language);
+}
+
+/**
+ * The schema for one request, with its length limits built in.
+ *
+ * A plain schema cannot catch a script that is simply too long, and too long
+ * is the common failure: asked for 30 seconds, opus came back with ten scenes
+ * and about 48 seconds of speech. Putting the limit in the schema means the
+ * existing retry does the arguing — the model is handed its own answer and
+ * the exact complaint, which is far more effective than asking again.
+ *
+ * The tolerance is deliberately loose. A script 20% over is a judgement call
+ * about pacing; one 60% over is a different video from the one asked for.
+ */
+export function scriptSchemaFor(request: ScriptRequest) {
+  const cap = plannedScenes(request.seconds) + 2;
+  const khmer = isKhmer(request.language);
+  const budget = Math.round(request.seconds * (khmer ? 16 : 2.5) * 1.25);
+  const unit = khmer ? "characters" : "words";
+  return ScriptSchema.refine(
+    (script) => script.scenes.length <= cap,
+    { path: ["scenes"], message: `too many scenes — use at most ${cap}` },
+  ).refine(
+    (script) => {
+      const text = script.scenes.map((s) => s.text).join(" ");
+      const size = khmer ? [...text.replace(/\s/g, "")].length : text.split(/\s+/).filter(Boolean).length;
+      return size <= budget;
+    },
+    {
+      path: ["scenes"],
+      message:
+        `the narration is longer than ${request.seconds} seconds of speech — ` +
+        `keep the whole script under ${budget} ${unit} by cutting words, not by cutting the hook or the call to action`,
+    },
+  );
+}
+
 export interface ScriptRequest {
   idea: string;
   seconds: number;
@@ -78,10 +193,8 @@ export function researchPrompt(interest: string, platform: string, web: boolean)
 }
 
 export function scriptPrompt(request: ScriptRequest): string {
-  const khmer = /khmer|ខ្មែរ/i.test(request.language);
-  // Scene count follows length: too many scenes on a short video and every
-  // line is a fragment; too few and the picture never changes.
-  const scenes = Math.max(5, Math.min(14, Math.round(request.seconds / 4.5)));
+  const khmer = isKhmer(request.language);
+  const scenes = plannedScenes(request.seconds);
 
   return [
     `Write the script for a ${request.seconds}-second vertical faceless short.`,
@@ -99,7 +212,7 @@ export function scriptPrompt(request: ScriptRequest): string {
     `}`,
     ``,
     `Rules:`,
-    `- About ${scenes} scenes. One idea per scene.`,
+    `- ${scenes} scenes, ${scenes + 2} at the very most. One idea per scene.`,
     `- Scene 1 is the hook: it must make someone stop scrolling in two seconds.`,
     `- The last scene is a call to action.`,
     khmer
@@ -119,6 +232,7 @@ export function scriptPrompt(request: ScriptRequest): string {
     `- "imagePrompt" is always English, describes ONE image, is vertical 9:16,`,
     `  and must contain no text, no letters, no captions and no logos.`,
     `- Never promise anything untrue, and do not invent statistics.`,
+    khmer ? `\n${KHMER_NARRATION_GUIDE}` : ``,
   ]
     .filter(Boolean)
     .join("\n");

@@ -26,6 +26,21 @@ const TONES = [
   "Dramatic and cinematic",
   "Funny and light",
 ];
+/** What happens between scenes; the engine knows these names. */
+const TRANSITIONS = [
+  { key: "cut", label: "Cut" },
+  { key: "dissolve", label: "Dissolve" },
+  { key: "black", label: "Dip to black" },
+  { key: "flash", label: "Flash" },
+  { key: "zoomin", label: "Zoom in" },
+  { key: "zoomout", label: "Zoom out" },
+  { key: "slide", label: "Slide up" },
+  { key: "across", label: "Slide across" },
+  { key: "wipe", label: "Soft wipe" },
+  { key: "iris", label: "Iris" },
+  { key: "whip", label: "Whip" },
+] as const;
+
 const IMAGE_STYLES = [
   { key: "cinematic documentary photography, warm light", label: "Documentary" },
   { key: "cinematic film still, shallow depth of field, dramatic light", label: "Cinematic" },
@@ -34,6 +49,9 @@ const IMAGE_STYLES = [
   { key: "photorealistic photograph, natural light, 50mm", label: "Photo" },
   { key: "minimal flat illustration, two colours, lots of negative space", label: "Minimal" },
 ];
+/** Ready-made highlight colours; the first is the one funshort uses. */
+const HIGHLIGHTS = ["#FCE401", "#FF8A00", "#00E5A0", "#4FC3FF", "#FF4FD8", "#FFFFFF"];
+
 const CAPTION_STYLES = [
   { key: "pop", label: "Pop + highlight" },
   { key: "minimal", label: "Minimal" },
@@ -63,17 +81,32 @@ export default function App() {
 
   // 3 — voice, visuals, captions
   const [voice, setVoice] = useState("female");
+  // Directed by default: undirected measured steadier between scenes but
+  // flatter within them, and flat is what gets called robotic.
   const [voiceStyle, setVoiceStyle] = useState("narrative");
   const [pace, setPace] = useState("natural");
   const [speed, setSpeed] = useState(1);
   const [previewing, setPreviewing] = useState(false);
   const [imageStyle, setImageStyle] = useState(IMAGE_STYLES[0].key);
+  const [transition, setTransition] = useState("dissolve");
+  const [transSeconds, setTransSeconds] = useState(0.4);
   const [capStyle, setCapStyle] = useState<"pop" | "minimal" | "boxed">("pop");
   const [capPosition, setCapPosition] = useState<"middle" | "bottom">("middle");
   const [capUpper, setCapUpper] = useState(false);
+  const [capHighlight, setCapHighlight] = useState("#FCE401");
+  const [capText, setCapText] = useState("#FFFFFF");
   const [capOn, setCapOn] = useState(true);
   const [musicOn, setMusicOn] = useState(true);
-  const [musicVolume, setMusicVolume] = useState(0.15);
+  const [musicVolume, setMusicVolume] = useState(0.2);
+  /**
+   * Where your own copy of each video goes.
+   *
+   * Remembered, because it is the same folder every time and typing a path
+   * into a field once is already once too many. Empty means the app keeps
+   * the video in its library and copies it nowhere, which is what it did
+   * before this existed.
+   */
+  const [saveTo, setSaveTo] = useState(() => localStorage.getItem("shorts-save-to") ?? "");
 
   // 4 — render
   const [stage, setStage] = useState<Stage>("idle");
@@ -94,6 +127,10 @@ export default function App() {
     document.documentElement.dataset.theme = resolved;
     localStorage.setItem("shorts-theme", theme);
   }, [theme]);
+
+  useEffect(() => {
+    localStorage.setItem("shorts-save-to", saveTo);
+  }, [saveTo]);
 
   const refreshLibrary = useCallback(() => {
     getLibrary().then(setLibrary).catch(() => undefined);
@@ -183,8 +220,16 @@ export default function App() {
         script,
         voice: { key: voice, style: voiceStyle, energy: 3, pace, mastering: "broadcast", speed },
         visuals: { style: imageStyle },
-        captions: { on: capOn, style: capStyle, position: capPosition, uppercase: capUpper },
+        transition: { name: transition, seconds: transSeconds },
+        captions: {
+          on: capOn,
+          style: capStyle,
+          position: capPosition,
+          uppercase: capUpper,
+          colours: { highlight: capHighlight, text: capText },
+        },
         music: { on: musicOn, volume: musicVolume },
+        saveTo,
       });
 
       const source = new EventSource(`/api/jobs/${jobId}/events`);
@@ -464,6 +509,26 @@ export default function App() {
             </select>
           </label>
         </div>
+        <div className="row">
+          <label className="field grow">
+            <span>Between scenes — centred on the cut, so the timing does not move</span>
+            <select value={transition} onChange={(e) => setTransition(e.target.value)}>
+              {TRANSITIONS.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+            </select>
+          </label>
+          <label className="field">
+            <span>Length</span>
+            <select
+              value={transSeconds}
+              disabled={transition === "cut"}
+              onChange={(e) => setTransSeconds(Number(e.target.value))}
+            >
+              <option value={0.25}>Quick — 0.25s</option>
+              <option value={0.4}>Normal — 0.4s</option>
+              <option value={0.7}>Slow — 0.7s</option>
+            </select>
+          </label>
+        </div>
 
         <h4>Captions</h4>
         <div className="row">
@@ -489,6 +554,25 @@ export default function App() {
             <span>UPPERCASE (Latin only)</span>
           </label>
         </div>
+        <div className="row">
+          <label className="check">
+            <input type="color" value={capHighlight} onChange={(e) => setCapHighlight(e.target.value)} />
+            <span>Spoken word</span>
+          </label>
+          <label className="check">
+            <input type="color" value={capText} onChange={(e) => setCapText(e.target.value)} />
+            <span>Other words</span>
+          </label>
+          {HIGHLIGHTS.map((hex) => (
+            <button
+              key={hex}
+              className="btn"
+              style={{ background: hex, width: 30, height: 30, padding: 0, borderColor: hex === capHighlight.toUpperCase() ? "var(--fg)" : "var(--border)" }}
+              title={hex}
+              onClick={() => setCapHighlight(hex)}
+            />
+          ))}
+        </div>
 
         <h4>Background music</h4>
         <div className="row">
@@ -497,9 +581,32 @@ export default function App() {
             <span>Ambient bed, made here</span>
           </label>
           <label className="field grow">
-            <span>Volume · {Math.round(musicVolume * 100)}%</span>
+            <span>
+              Volume · {Math.round(musicVolume * 100)}%
+              {musicVolume > 0 ? ` — ${Math.round(-20 * Math.log10(musicVolume))} dB under the voice` : " — silent"}
+            </span>
             <input type="range" min={0} max={0.5} step={0.01} value={musicVolume} onChange={(e) => setMusicVolume(Number(e.target.value))} disabled={!musicOn} />
           </label>
+        </div>
+
+        <h4>Where to save it</h4>
+        <div className="row">
+          <label className="field grow">
+            <span>
+              A folder of your own. Each video gets its own folder inside it,
+              named after the video — so three videos are three folders you can
+              tell apart.
+            </span>
+            <input
+              type="text"
+              value={saveTo}
+              placeholder="/Users/you/Movies/Shorts — leave empty to keep it in the library only"
+              onChange={(e) => setSaveTo(e.target.value)}
+            />
+          </label>
+          {saveTo && (
+            <button className="btn ghost" onClick={() => setSaveTo("")}>Clear</button>
+          )}
         </div>
       </Step>
 
@@ -524,8 +631,25 @@ export default function App() {
               <p className="muted">
                 {video.seconds.toFixed(1)}s · {(video.bytes / 1e6).toFixed(1)} MB · 1080×1920
               </p>
+              {video.saved && (
+                <p className="muted">
+                  Your copy is in <code>{video.saved}</code>
+                </p>
+              )}
               <a className="btn" href={`/videos/${video.file}`} download>Download MP4</a>
               <a className="btn ghost" href={`/videos/${video.srt}`} download>Download .srt</a>
+              {video.thumb && (
+                <>
+                  <a className="btn ghost" href={`/videos/${video.thumb}`} download>
+                    Download thumbnail
+                  </a>
+                  {/* Shown, not just offered: a cover is the one thing here
+                      you have to look at to know whether you can post it. */}
+                  <a className="cover" href={`/videos/${video.thumb}`} target="_blank" rel="noreferrer">
+                    <img src={`/videos/${video.thumb}`} alt={`Cover for ${video.title}`} />
+                  </a>
+                </>
+              )}
               <button className="btn ghost" onClick={() => { setVideo(null); setLines([]); setStage("idle"); }}>
                 Render a new video
               </button>
@@ -549,6 +673,9 @@ export default function App() {
                   <td className="tools">
                     <button onClick={() => setVideo(item)}>Play</button>
                     <a href={`/videos/${item.file}`} download>Download</a>
+                    {item.thumb && (
+                      <a href={`/videos/${item.thumb}`} download>Thumbnail</a>
+                    )}
                     {item.request?.script && (
                       <button onClick={() => { setScript(item.request!.script); window.scrollTo({ top: 0, behavior: "smooth" }); }}>
                         Load script

@@ -76,19 +76,53 @@ export async function ffmpegInfo(): Promise<FfmpegInfo> {
 /**
  * Run ffmpeg. Its whole output is kept, because the one line that explains a
  * failure is usually a hundred lines above the end.
+ *
+ * The signal is what makes Stop mean stop. A render is a handful of long
+ * ffmpeg calls with a few milliseconds of JavaScript between them, so a
+ * cancel that is only checked between the calls does nothing for the minute
+ * that matters — and if a call ever hangs, nothing at all.
  */
-export async function ffmpeg(args: string[], label = "ffmpeg"): Promise<void> {
+export async function ffmpeg(
+  args: string[],
+  label = "ffmpeg",
+  signal?: AbortSignal,
+  timeoutMs = 45 * 60_000,
+): Promise<void> {
   const { bin } = await ffmpegInfo();
+  if (signal?.aborted) throw new Error("Cancelled.");
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(bin, ["-hide_banner", "-loglevel", "error", "-y", ...args]);
+    const child = spawn(bin, ["-hide_banner", "-loglevel", "error", "-y", ...args], { signal });
     let err = "";
+    /*
+     * Nothing may run forever.
+     *
+     * One mix sat at 98% of a processor for thirty minutes with its output
+     * file already complete — the same command, run again by hand on the same
+     * files, finished in three tenths of a second, so the cause is still
+     * unknown. An unexplained hang is exactly the thing that must not be able
+     * to cost half an hour, so every call now has an end.
+     */
+    const limit = setTimeout(() => {
+      err += `\n${label} was still running after ${Math.round(timeoutMs / 1000)}s and was stopped.`;
+      child.kill("SIGKILL");
+    }, timeoutMs);
+    // Drained, not ignored: an unread pipe that fills will block ffmpeg
+    // itself, which looks exactly like a hang.
+    child.stdout?.on("data", () => {});
     child.stderr.on("data", (d) => (err += d));
-    child.on("error", (e) => reject(new FfmpegError(`${label}: ${e.message}`)));
-    child.on("close", (code) =>
-      code === 0
-        ? resolve()
-        : reject(new FfmpegError(`${label} failed: ${err.trim().split("\n").slice(-3).join(" ")}`)),
+    child.on("error", (e) =>
+      reject(signal?.aborted ? new Error("Cancelled.") : new FfmpegError(`${label}: ${e.message}`)),
     );
+    child.on("close", (code) => {
+      clearTimeout(limit);
+      return code === 0
+        ? resolve()
+        : reject(
+            signal?.aborted
+              ? new Error("Cancelled.")
+              : new FfmpegError(`${label} failed: ${err.trim().split("\n").slice(-3).join(" ")}`),
+          );
+    });
   });
 }
 
@@ -104,4 +138,24 @@ export async function duration(file: string): Promise<number> {
   const seconds = Number(stdout.trim());
   if (!Number.isFinite(seconds)) throw new FfmpegError(`Could not read the length of ${file}`);
   return seconds;
+}
+
+/**
+ * Run ffmpeg for what it prints, not for what it writes.
+ *
+ * The filters that measure something (`astats`, `ebur128`, `silencedetect`)
+ * report through metadata or the log rather than through an output file, so
+ * reading them back means keeping stdout — which `ffmpeg()` above throws away.
+ */
+export async function ffmpegText(args: string[], label = "ffmpeg"): Promise<string> {
+  const { bin } = await ffmpegInfo();
+  try {
+    const { stdout } = await execFileAsync(bin, ["-hide_banner", "-loglevel", "error", ...args], {
+      timeout: 120_000,
+      maxBuffer: 32 << 20,
+    });
+    return stdout;
+  } catch (e) {
+    throw new FfmpegError(`${label}: ${(e as Error).message.split("\n")[0]}`);
+  }
 }
