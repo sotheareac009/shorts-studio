@@ -15,8 +15,8 @@
 import type { Locator, Page } from "playwright";
 import { clockParts, roundMinute, WHERE } from "./plan.ts";
 import {
+  buttonSaying,
   find,
-  maybe,
   looksSignedOut,
   settle,
   shoot,
@@ -59,18 +59,8 @@ export async function postToFacebook(job: Posting): Promise<{ note: string; sure
 
   // Whose Page this is about to post as. Not changed here — only read, and
   // said out loud, so it is in the log if it was ever the wrong one.
-  const who = await maybe(
-    page,
-    [
-      'div:has-text("Post to") >> [role="combobox"]',
-      '[aria-label*="Post to" i]',
-      '[role="banner"] [role="button"] span',
-      "header span",
-    ],
-    3_000,
-  );
-  const name = (await who?.innerText().catch(() => ""))?.trim();
-  if (name) say(`Posting as ${name.split("\n")[0]}.`);
+  const name = await postingAs(page);
+  if (name) say(`Posting as ${name}.`);
 
   step("attaching the video");
   say("Attaching the video…");
@@ -81,7 +71,10 @@ export async function postToFacebook(job: Posting): Promise<{ note: string; sure
   // Next staying greyed out *is* the upload: the composer will not let the
   // step be left until the file is in. So that is what gets waited on, and
   // it is the same wait whether the file is 8 MB or 80.
-  await untilOn(page, await onward(page), 300_000);
+  const next = await buttonSaying(page, "waiting for Facebook to take the file", NEXT, {
+    timeout: 60_000,
+  });
+  await untilOn(page, next, 300_000);
   stopped(signal);
 
   step("writing the description");
@@ -148,6 +141,30 @@ export async function postToFacebook(job: Posting): Promise<{ note: string; sure
   return { sure: true, note: job.at ? "Scheduled on Facebook." : "Published to Facebook." };
 }
 
+/**
+ * Which Page the composer is set to post as — read, never set.
+ *
+ * Several things on this page answer to "Post to" and most of them are
+ * empty wrappers, so an answer is only taken if it says something: a log
+ * line reading "Posting as ." is worse than no line at all, because it
+ * looks like the Page name is blank rather than unread.
+ */
+async function postingAs(page: Page): Promise<string> {
+  for (const how of [
+    '[aria-label*="Post to" i]',
+    'div:has-text("Post to") >> [role="combobox"]',
+    '[role="banner"] [role="button"] span',
+    "header span",
+  ]) {
+    const said = ((await page.locator(how).first().innerText().catch(() => "")) || "")
+      .split("\n")
+      .map((line) => line.trim())
+      .find((line) => line.length > 0);
+    if (said) return said;
+  }
+  return "";
+}
+
 /** Every way an `<input type=file>` has been reachable in this composer. */
 const INPUTS = ['input[type="file"][accept*="video"]', 'input[type="file"]'];
 
@@ -212,31 +229,9 @@ export async function attachVideo(page: Page, filePath: string): Promise<void> {
   }
 }
 
-/**
- * The button that leaves the step being looked at.
- *
- * By its *visible word*, not its accessible name — and that distinction is
- * the whole of this list. The Thumbnail card has a pair of arrows for
- * walking through suggested frames, and they are called "Next" and
- * "Previous" too, by `aria-label`, with no text in them. They come first in
- * the page. So a hunt by name pressed a thumbnail arrow four times, said
- * "Next…" four times, and never left the first step.
- *
- * An icon has no text, so `:text-is` cannot match one; and the footer button
- * says Next in so many words, because people have to read it.
- */
-const NEXT = [
-  'div[role="button"]:text-is("Next")',
-  '[role="button"]:text-is("Next")',
-  'button:text-is("Next")',
-  // Last, and tied to the other button in the footer, so a bare aria-label
-  // somewhere up the page cannot win it.
-  '[role="button"][aria-label="Next"]:near(:text-is("Cancel"))',
-];
-
-async function onward(page: Page) {
-  return find(page, "going on to the last step", "the Next button", NEXT);
-}
+/** The word on the button that leaves a step, and the one that posts. */
+const NEXT = ["Next"];
+const PUBLISH = ["Publish", "Schedule reel", "Schedule", "Share now", "Share"];
 
 /**
  * Enough of the page to tell whether pressing something changed anything.
@@ -278,18 +273,6 @@ async function untilOn(page: Page, button: Locator, timeout: number): Promise<vo
   }
 }
 
-/** The button that actually posts, once there is nowhere further to go. */
-const PUBLISH = [
-  // Visible words first, for the reason given on NEXT.
-  '[role="button"]:text-is("Publish")',
-  '[role="button"]:text-is("Schedule reel")',
-  '[role="button"]:text-is("Schedule")',
-  '[role="button"]:text-is("Share now")',
-  'button:text-is("Publish")',
-  'div[role="button"]:has-text("Schedule reel")',
-  "role=button[name=/^(publish|share now|schedule( reel| post)?)$/i]",
-];
-
 /**
  * Walk the composer to its last step.
  *
@@ -304,12 +287,13 @@ export async function toTheEnd(
   say: (line: string) => void,
   signal: AbortSignal,
 ): Promise<Locator> {
+  const here = "going on to the last step";
   for (let step = 0; step < 4; step += 1) {
     if (signal.aborted) throw new Error("Stopped.");
-    const there = await maybe(page, PUBLISH, 2_500);
+    const there = await buttonSaying(page, here, PUBLISH, { timeout: 2_500, needed: false });
     if (there) return there;
 
-    const next = await maybe(page, NEXT, 2_500);
+    const next = await buttonSaying(page, here, NEXT, { timeout: 2_500, needed: false });
     if (!next) break;
     await untilOn(page, next, 120_000);
 
@@ -321,9 +305,9 @@ export async function toTheEnd(
       // Pressing it did nothing at all. Pressing it three more times will
       // also do nothing, and the failure would then name the wrong step.
       throw new StepFailed(
-        "going on to the last step",
+        here,
         "a Next button that moves the composer on",
-        [...NEXT, "it was pressed and the page did not change — probably the wrong Next"],
+        ["it was pressed and the page did not change — probably the wrong Next"],
         await shoot(page, "facebook-stuck"),
       );
     }
@@ -331,9 +315,7 @@ export async function toTheEnd(
 
   // One last look, with real waiting this time, so the failure names the
   // publish button rather than whichever step it gave up on.
-  return find(page, "going on to the last step", "the Publish button", PUBLISH, {
-    timeout: 20_000,
-  });
+  return buttonSaying(page, here, PUBLISH, { timeout: 20_000 });
 }
 
 /**

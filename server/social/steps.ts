@@ -332,3 +332,62 @@ export async function waitForPosted(
     if (Date.now() >= until) return false;
   }
 }
+
+/**
+ * Find a button by the word it shows.
+ *
+ * Two wrong answers came before this one, and both are worth keeping in
+ * view. Hunting by accessible name found Facebook's thumbnail arrows, which
+ * are labelled "Next" and "Previous" and show nothing at all. Hunting with
+ * CSS `:text-is` then found nothing whatsoever, because that matches the
+ * *smallest* element holding the text — and the word is not on the button,
+ * it is on a span three levels inside it, so the span matched and the button
+ * never did.
+ *
+ * The question actually being asked is "which button shows this word", so
+ * that is what this asks: every button on the page, kept only if what it
+ * shows, whitespace tidied, is the word. An icon shows nothing and is out.
+ */
+export async function buttonSaying(
+  page: Page,
+  step: string,
+  words: string[],
+  options?: { timeout?: number; needed?: true },
+): Promise<Locator>;
+export async function buttonSaying(
+  page: Page,
+  step: string,
+  words: string[],
+  options: { timeout?: number; needed: false },
+): Promise<Locator | null>;
+export async function buttonSaying(
+  page: Page,
+  step: string,
+  words: string[],
+  { timeout = 20_000, needed = true }: { timeout?: number; needed?: boolean } = {},
+): Promise<Locator | null> {
+  const until = Date.now() + timeout;
+  for (;;) {
+    for (const word of words) {
+      const plain = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const buttons = page
+        .locator('[role="button"], button')
+        .filter({ hasText: new RegExp(`^\\s*${plain}\\s*$`, "i") });
+      const many = await buttons.count().catch(() => 0);
+      for (let i = 0; i < many; i += 1) {
+        const one = buttons.nth(i);
+        if (await one.isVisible({ timeout: 200 }).catch(() => false)) return one;
+      }
+    }
+    if (Date.now() >= until) {
+      if (!needed) return null;
+      throw new StepFailed(
+        step,
+        `a button saying ${words.map((word) => `“${word}”`).join(" or ")}`,
+        words.map((word) => `a [role=button] or <button> showing exactly “${word}”`),
+        await shoot(page, step),
+      );
+    }
+    await page.waitForTimeout(400);
+  }
+}

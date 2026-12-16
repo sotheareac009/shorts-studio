@@ -221,12 +221,19 @@ scheduling and the button that publishes are on the last, so the composer is
 walked forward until a publish button appears rather than to a counted number
 of steps.
 
-Buttons are hunted by their **visible word** before their accessible name,
-and the Next button is why. The Thumbnail card has arrows for walking
-through suggested frames; they are labelled "Next" and "Previous", carry no
-text, and come before the footer in the page. A hunt by name pressed a
-thumbnail arrow four times and never left the first step. An icon has no text
-to match, and a button people have to read does.
+Buttons people read are hunted by **the word they show** — `buttonSaying` —
+and the Next button took three goes to get right, each failure worth keeping
+in view:
+
+- By accessible name: two matches, and the first was the Thumbnail card's
+  carousel arrow, labelled "Next" and showing nothing. It was pressed four
+  times and the composer never left the first step.
+- By CSS `:text-is("Next")`: no matches at all. That pseudo-class matches the
+  *smallest* element holding the text, and the word is not on the button —
+  it is on a span three levels inside it. So the span matched and the button
+  never did.
+- By what the button shows: one match, the right one. An icon shows nothing
+  and is out; a wrapper around the word is still the button.
 
 A press that changes nothing on the page is also treated as a failure there
 and then, rather than repeated — the first run blamed the publish button for
