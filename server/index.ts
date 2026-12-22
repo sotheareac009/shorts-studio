@@ -10,7 +10,7 @@ import { mkdir } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { env, readConfig, EXPLAINER_DIR, MOTION_DIR, PICTURE_DIR, VIDEO_DIR, WORK_DIR } from "./config.ts";
+import { env, readConfig, CARTOON_DIR, EXPLAINER_DIR, MOTION_DIR, PICTURE_DIR, VIDEO_DIR, WORK_DIR } from "./config.ts";
 import { whyNotUsable } from "./deliver.ts";
 import { askJson } from "./llm.ts";
 import { NicheSchema, researchPrompt, type Script } from "./prompts.ts";
@@ -25,6 +25,14 @@ import * as post from "./social/post.ts";
 import * as socialShots from "./social/steps.ts";
 import * as filmStyles from "./motion/styles.ts";
 import * as explainers from "./explainer/run.ts";
+import * as cartoons from "./cartoon.ts";
+import { allowanceNow } from "./skill.ts";
+import { usageNow } from "./usage.ts";
+import * as unfinishedCartoons from "./cartoonResume.ts";
+import * as cartoonLists from "./cartoonBatch.ts";
+import * as cartoonPreview from "./cartoonPreview.ts";
+import { castList, removeCast, renameCast } from "./castStore.ts";
+import * as waitingOnTheLimit from "./cartoonWatch.ts";
 import { narrate, type VoiceRequest } from "./explainer/voice.ts";
 import { retime } from "./explainer/retime.ts";
 import { renderMotion, type MotionRenderRequest } from "./motion/render.ts";
@@ -64,6 +72,7 @@ await mkdir(WORK_DIR, { recursive: true });
 await mkdir(PICTURE_DIR, { recursive: true });
 await mkdir(MOTION_DIR, { recursive: true });
 await mkdir(EXPLAINER_DIR, { recursive: true });
+await mkdir(CARTOON_DIR, { recursive: true });
 
 // Finished videos are served straight from where they were written.
 await app.register(fastifyStatic, { root: VIDEO_DIR, prefix: "/videos/" });
@@ -88,6 +97,12 @@ await app.register(fastifyStatic, {
 await app.register(fastifyStatic, {
   root: EXPLAINER_DIR,
   prefix: "/explainers/",
+  decorateReply: false,
+});
+// Cartoon shorts, and the voiceover each one was cut to.
+await app.register(fastifyStatic, {
+  root: CARTOON_DIR,
+  prefix: "/cartoons/",
   decorateReply: false,
 });
 // A picture of the page where a posting run stopped, so what went wrong can
@@ -596,6 +611,20 @@ app.post("/api/jobs/:id/cancel", async (request) => {
   return { cancelled: queue.cancel(id) };
 });
 
+/**
+ * Put something down for now.
+ *
+ * The same stop underneath — the work is killed either way and everything
+ * already on disk survives either way — but the pipeline writes down where it
+ * got to and why, so the page can offer it back instead of reporting an hour
+ * of drawing as a failure. Only cartoons make anything of it today; for
+ * anything else it behaves as a cancel with a kinder word on it.
+ */
+app.post("/api/jobs/:id/pause", async (request) => {
+  const { id } = request.params as { id: string };
+  return { paused: queue.cancel(id, "pause") };
+});
+
 app.delete("/api/jobs/:id", async (request) => {
   const { id } = request.params as { id: string };
   queue.cancel(id);
@@ -765,6 +794,270 @@ app.get("/api/explainers/:file/path", async (request, reply) => {
   return { path: full };
 });
 
+/* ── Cartoons ─────────────────────────────────────────────────────────────
+ *
+ * An idea, a script, a voice, and a 3D toon world animated to that voice.
+ * The script and the voice happen here; the animation is handed to the
+ * cartoon-audio-short skill, working in the render kit under kit/cartoon.
+ * See server/cartoon.ts.
+ */
+
+/*
+ * How much of the five-hour allowance is gone.
+ *
+ * Read rather than estimated: the CLI reports the live window inside every
+ * run, so this is the last reading anything on this engine saw, or the last
+ * time /api/usage below asked for one. See server/allowance.ts.
+ */
+/** The plan's own limits, for the whole account. Free to ask; see server/usage.ts. */
+app.get("/api/usage", async () => usageNow());
+
+app.get("/api/allowance", async () => {
+  const now = await allowanceNow();
+  return now
+    ? { used: now.used, resets: now.resets, at: now.at }
+    : { used: null, resets: null, at: null };
+});
+
+app.get("/api/cartoons", async () => ({
+  shortest: cartoons.SHORTEST,
+  longest: cartoons.LONGEST,
+  items: await cartoons.list(),
+}));
+
+/** The script on its own, so it can be read and edited before anything is spoken. */
+app.post("/api/cartoon/script", async (request, reply) => {
+  const body = request.body as cartoons.CartoonRequest;
+  if (!body?.idea?.trim()) return reply.code(400).send({ error: "Say what the cartoon is about." });
+  const config = await readConfig();
+  if (!config.claude.ok) return reply.code(503).send({ error: config.claude.detail });
+  return { workId: work.start(cartoons.writeScript(body)) };
+});
+
+/** Every character that has been drawn, to choose from. The usual man is not in it. */
+app.get("/api/cast", async () => ({ items: await castList() }));
+
+app.get("/api/cast/:id/image", async (request, reply) => {
+  const { id } = request.params as { id: string };
+  const frame = id === "usual" ? await cartoonPreview.usualFrame() : await cartoonPreview.castFrame(id).catch(() => null);
+  if (!frame) return reply.code(404).send({ error: "There is no picture of that character." });
+  return reply.type("image/png").header("cache-control", "no-cache").send(frame);
+});
+
+/** Give a character a name, or another one. */
+app.post("/api/cast/:id", async (request, reply) => {
+  const { id } = request.params as { id: string };
+  try {
+    return await renameCast(id, ((request.body ?? {}) as { name?: unknown }).name);
+  } catch (e) {
+    return reply.code(400).send({ error: (e as Error).message });
+  }
+});
+
+app.delete("/api/cast/:id", async (request, reply) => {
+  const { id } = request.params as { id: string };
+  try {
+    await removeCast(id);
+    return { ok: true };
+  } catch (e) {
+    return reply.code(404).send({ error: (e as Error).message });
+  }
+});
+
+/** One frame of the main character, to look at before making a film with them. */
+app.post("/api/cartoon/character", async (request, reply) => {
+  const body = (request.body ?? {}) as cartoonPreview.PreviewRequest;
+  if (await cartoonPreview.needsDesign(body)) {
+    const config = await readConfig();
+    if (!config.claude.ok) return reply.code(503).send({ error: config.claude.detail });
+  }
+  return { workId: work.start(cartoonPreview.previewCharacter(body)) };
+});
+
+app.post("/api/cartoon", async (request, reply) => {
+  const body = request.body as cartoons.CartoonRequest;
+  if (!body?.idea?.trim() && !body?.script?.trim()) {
+    return reply.code(400).send({ error: "Say what the cartoon is about." });
+  }
+  if (!body?.voice?.key) return reply.code(400).send({ error: "Pick a voice first." });
+  const config = await readConfig();
+  if (!config.claude.ok) return reply.code(503).send({ error: config.claude.detail });
+  if (!config.voice.ok) return reply.code(503).send({ error: config.voice.detail });
+  if (!config.ffmpeg.ok) return reply.code(503).send({ error: config.ffmpeg.detail });
+  // Checked now, not at the end: a cartoon is an hour of drawing, and a
+  // mistyped folder found afterwards is an hour spent on a film that did not
+  // land where it was asked to go. The same check /api/render makes.
+  if (body.saveTo?.trim()) {
+    const why = await whyNotUsable(body.saveTo);
+    if (why) return reply.code(400).send({ error: why });
+  }
+  const label = (body.title ?? body.idea ?? "cartoon").trim().slice(0, 70);
+  const job = queue.create(label, (id, log, signal) => cartoons.runCartoon(body, id, log, signal));
+  return { jobId: job.id };
+});
+
+/*
+ * A list of ideas, a cartoon each.
+ *
+ * Its own route rather than an array on /api/cartoon because of what it has
+ * to survive: ten cartoons is twenty hours of drawing across several
+ * allowance windows, so the list itself is written down and carried on, which
+ * a request that is one film cannot be. See server/cartoonBatch.ts.
+ */
+app.post("/api/cartoons/batch", async (request, reply) => {
+  const body = request.body as cartoonLists.CartoonBatchRequest;
+  // Its own picker, not the shorts one: a cartoon's idea may arrive with the
+  // script that was written and edited for it already attached.
+  const ideas = cartoonLists.pickCartoonIdeas(body?.ideas);
+  if (!ideas.length) return reply.code(400).send({ error: "Say what the cartoons are about, one idea a line." });
+  if (!body?.voice?.key) return reply.code(400).send({ error: "Pick a voice first." });
+  const config = await readConfig();
+  if (!config.claude.ok) return reply.code(503).send({ error: config.claude.detail });
+  if (!config.voice.ok) return reply.code(503).send({ error: config.voice.detail });
+  if (!config.ffmpeg.ok) return reply.code(503).send({ error: config.ffmpeg.detail });
+  // Checked once for the list rather than once a film: twenty hours of
+  // drawing should not discover a mistyped folder on the nineteenth.
+  if (body.saveTo?.trim()) {
+    const why = await whyNotUsable(body.saveTo);
+    if (why) return reply.code(400).send({ error: why });
+  }
+  const job = queue.create(`${ideas.length} cartoons`, (id, log, signal, step, part) =>
+    cartoonLists.runCartoonBatch({ ...body, ideas }, id, log, signal, step, part),
+  );
+  return { jobId: job.id };
+});
+
+/** Carry a list on. Like resuming a film, it is sent nothing. */
+app.post("/api/cartoons/batch/:id/resume", async (request, reply) => {
+  const { id } = request.params as { id: string };
+  const saved = await cartoonLists.readBatch(id);
+  if (!saved) return reply.code(404).send({ error: "There is no such list of cartoons." });
+  const config = await readConfig();
+  if (!config.claude.ok) return reply.code(503).send({ error: config.claude.detail });
+  if (!config.voice.ok) return reply.code(503).send({ error: config.voice.detail });
+  if (!config.ffmpeg.ok) return reply.code(503).send({ error: config.ffmpeg.detail });
+  const job = queue.create(saved.title, (_id, log, signal, step, part) =>
+    cartoonLists.resumeCartoonBatch(id, log, signal, step, part),
+  );
+  return { jobId: job.id };
+});
+
+/** Throw the rest of a list away, with the drawing of any film part way through. */
+app.delete("/api/cartoons/batch/:id", async (request, reply) => {
+  const { id } = request.params as { id: string };
+  try {
+    await cartoonLists.discardBatch(id);
+    return { ok: true };
+  } catch (e) {
+    return reply.code(400).send({ error: (e as Error).message });
+  }
+});
+
+/*
+ * Cartoons that were cut off part way through.
+ *
+ * Offered as a list of their own rather than mixed in with the finished ones:
+ * they are not films yet, and the only useful thing to do with one is carry
+ * it on. Each says how much of the drawing survived, because that is what
+ * decides whether carrying on is worth it.
+ */
+app.get("/api/cartoons/unfinished", async () => {
+  const items = await unfinishedCartoons.unfinished();
+  const lists = await cartoonLists.openBatches();
+  /*
+   * When each one will be picked up by itself.
+   *
+   * Worked out here rather than in the page because it is a policy, not a
+   * display: a grace period on a clock that is not ours, a backoff for a
+   * refusal that named no time, and a cap on how many times a film that keeps
+   * going wrong may be tried. A page that computed its own answer would
+   * eventually disagree with the engine about when something is going to
+   * happen, which is worse than not saying.
+   */
+  return {
+    auto: await waitingOnTheLimit.autoOn(),
+    items: await Promise.all(
+      items.map(async (item) => ({
+        ...item,
+        drawn: await unfinishedCartoons.drawnFrames(item.id),
+        bytes: await unfinishedCartoons.weight(item.id),
+        resumeAt: waitingOnTheLimit.dueAt(item),
+        running: waitingOnTheLimit.started(item.id),
+      })),
+    ),
+    batches: lists.map((list) => ({
+      ...list,
+      left: cartoonLists.left(list).length,
+      made: list.ideas.filter((one) => one.state === "done").length,
+      resumeAt: waitingOnTheLimit.dueAt(list),
+      running: waitingOnTheLimit.started(list.id),
+    })),
+  };
+});
+
+/*
+ * Whether the engine picks stopped cartoons up by itself.
+ *
+ * A setting the engine keeps rather than the window: what it governs happens
+ * while the app is closed, which is the whole point of it.
+ */
+app.get("/api/cartoons/auto", async () => ({ on: await waitingOnTheLimit.autoOn() }));
+
+app.post("/api/cartoons/auto", async (request) => {
+  const { on } = (request.body ?? {}) as { on?: boolean };
+  await waitingOnTheLimit.setAuto(on !== false);
+  return { on: await waitingOnTheLimit.autoOn() };
+});
+
+/** Carry one on. Nothing is sent: every choice it was made from is on disk. */
+app.post("/api/cartoon/:id/resume", async (request, reply) => {
+  const { id } = request.params as { id: string };
+  const saved = await unfinishedCartoons.readNote(id);
+  if (!saved) return reply.code(404).send({ error: "There is nothing saved for that cartoon." });
+  const config = await readConfig();
+  if (!config.claude.ok) return reply.code(503).send({ error: config.claude.detail });
+  if (!config.ffmpeg.ok) return reply.code(503).send({ error: config.ffmpeg.detail });
+  // The voice engine is only needed for a language that has not been spoken
+  // yet; the drawn one never speaks again. Checked anyway when one is left.
+  const left = saved.extras.filter((name) => !saved.done.includes(name));
+  if (left.length && !config.voice.ok) return reply.code(503).send({ error: config.voice.detail });
+  const job = queue.create(saved.title, (_id, log, signal) =>
+    cartoons.resumeCartoon(id, log, signal),
+  );
+  return { jobId: job.id };
+});
+
+/** Throw an unfinished one away, frames and all. */
+app.delete("/api/cartoon/:id/unfinished", async (request, reply) => {
+  const { id } = request.params as { id: string };
+  try {
+    await unfinishedCartoons.discard(id);
+    return { ok: true };
+  } catch (e) {
+    return reply.code(400).send({ error: (e as Error).message });
+  }
+});
+
+app.delete("/api/cartoon/:id", async (request, reply) => {
+  const { id } = request.params as { id: string };
+  try {
+    await cartoons.remove(id);
+    return { ok: true };
+  } catch (e) {
+    return reply.code(400).send({ error: (e as Error).message });
+  }
+});
+
+app.get("/api/cartoons/:file/path", async (request, reply) => {
+  const { file } = request.params as { file: string };
+  if (file.includes("/") || file.includes("..")) {
+    return reply.code(400).send({ error: "Bad filename." });
+  }
+  const full = path.join(CARTOON_DIR, file);
+  if (!existsSync(full)) return reply.code(404).send({ error: "No such file." });
+  return { path: full };
+});
+
 /* ── Facebook and TikTok ─────────────────────────────────────────────────
  *
  * Neither will let an individual upload through an API: both gate it behind
@@ -865,6 +1158,29 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 }
 
 const address = await app.listen({ port: env.port, host: "127.0.0.1" });
+
+/*
+ * Wait for the allowance on the person's behalf.
+ *
+ * The engine is the only part of this that is awake at twenty to three in the
+ * morning, which is when a five-hour window that closed at ten in the evening
+ * comes back. Everything about *when* lives in cartoonWatch.ts; this is only
+ * the part that knows how to put a job on the queue, and that the queue runs
+ * one thing at a time — so a film picked up by itself waits behind whatever
+ * the person is doing rather than competing with it.
+ */
+waitingOnTheLimit.watch((item, kind) => {
+  const job = queue.create(item.title, (_id, log, signal, step, part) => {
+    log(`Picked this up by itself: the usage limit it stopped on has come back.`);
+    log(`  nothing was typed in again — every choice it was made from is on disk`);
+    const work: Promise<unknown> =
+      kind === "batch"
+        ? cartoonLists.resumeCartoonBatch(item.id, log, signal, step, part)
+        : cartoons.resumeCartoon(item.id, log, signal);
+    return work.finally(() => waitingOnTheLimit.ended(item.id));
+  });
+  console.log(`[cartoon] carrying on "${item.title}" by itself — job ${job.id}`);
+});
 const config = await readConfig();
 /**
  * Say whether this is the source or a build, and how old the build is.

@@ -14,7 +14,7 @@
  */
 
 import { spawn } from "node:child_process";
-import type { ZodType } from "zod";
+import type { ZodType, ZodTypeDef } from "zod";
 import { env } from "./config.ts";
 
 export class LlmError extends Error {}
@@ -91,6 +91,9 @@ async function ask(prompt: string, options: Options = {}): Promise<string> {
   return envelope.result;
 }
 
+/** One turn whose answer is the text itself, for the rare caller that wants no JSON. */
+export const askText = ask;
+
 /**
  * The JSON inside a reply, whether or not it is wrapped in prose or a fence.
  *
@@ -137,7 +140,12 @@ function extractJson(text: string): unknown {
  */
 export async function askJson<T>(
   prompt: string,
-  schema: ZodType<T>,
+  // Unknown in, T out — which is what parsing is. Writing `ZodType<T>` here
+  // said the schema's *input* was already a T as well, and that quietly
+  // banned every schema that tidies what the model sent on the way through:
+  // a `z.preprocess` or a `.transform` would not typecheck at the call, even
+  // though it is exactly what this function is for.
+  schema: ZodType<T, ZodTypeDef, unknown>,
   options: Options = {},
 ): Promise<T> {
   const attempt = async (text: string): Promise<T> => {

@@ -14,7 +14,7 @@
  */
 import assert from "node:assert/strict";
 import { ceilingFor } from "../length.ts";
-import { floorFor, planLesson, sheetFor, stepsFor, targetFor } from "./plan.ts";
+import { floorFor, planLesson, sheetFor, shortestFor, stepsFor, targetFor } from "./plan.ts";
 import type { Lesson, Step } from "./write.ts";
 
 let failed = 0;
@@ -46,6 +46,29 @@ const lessonOf = (steps: number): Lesson => ({
   steps: Array.from({ length: steps }, (_, i) => step(i + 1)),
   recap: ["Private stays inside", "Public is what the world sees"],
   close: "Next: the router",
+});
+
+check("a length too short to hold a lesson is known in advance", () => {
+  // Not a rule, a consequence: every beat has a floor in seconds of speech
+  // and a step is four of them, so two steps plus the furniture cannot be
+  // said in half a minute. The point of having it as a number is that the
+  // engine can say so before it spends twenty minutes proving it.
+  for (const asked of [20, 30, 45, 60, 90, 120, 180]) {
+    const steps = stepsFor(asked, 1);
+    const least = shortestFor(steps, 1);
+    const plan = planLesson(lessonOf(steps), asked);
+    assert.ok(
+      plan.seconds >= least - 0.6,
+      `${asked}s planned ${plan.seconds}s, under its own floor of ${least}s`,
+    );
+  }
+  // And it has to actually bite where the bug was: 30 seconds cannot be done.
+  assert.ok(shortestFor(stepsFor(30, 1), 1) > 40, "a 30s ask was reported as achievable");
+  // A brisker dial shortens every floor, so it must not report the same one.
+  assert.ok(
+    shortestFor(2, 1.3) < shortestFor(2, 1),
+    "the pace dial did not move the floor",
+  );
 });
 
 console.log("dividing a lesson's seconds up before a frame is drawn");

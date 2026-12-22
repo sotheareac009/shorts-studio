@@ -28,13 +28,14 @@
  *    file and the model is pointed at it, so a brief cannot be a command.
  */
 
-import { spawn } from "node:child_process";
 import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { EXPLAINER_DIR, ROOT, WORK_DIR, env } from "../config.ts";
-import { duration, ffmpegInfo } from "../ffmpeg.ts";
+import { EXPLAINER_DIR, ROOT, WORK_DIR } from "../config.ts";
+import { duration } from "../ffmpeg.ts";
+import { runSkill } from "../skill.ts";
 import { askJson } from "../llm.ts";
+import { CAPTION_BAND, PHONE_UI, POP_SAFE_Y } from "../captions.ts";
 import { z } from "zod";
 import { ceilingFor, lengthFloor, lessonShape, teachingBudget } from "./length.ts";
 import { runLesson } from "./lesson/render.ts";
@@ -285,11 +286,17 @@ function captionBand(on: boolean | undefined, format: string | undefined): strin
   return [
     ``,
     `**Keep the bottom of the frame clear.** Spoken words will be burned along`,
-    `it afterwards, in two lines of large type centred at y≈1712 of 1920.`,
-    `Nothing may be placed below y=1540: no titles, labels, cards, captions,`,
+    `it afterwards, in one line of large type centred at y≈${POP_SAFE_Y} of 1920.`,
+    `Nothing may be placed below y=${CAPTION_BAND}: no titles, labels, cards, captions,`,
     `logos, chips or UI. Backgrounds, gradients and glow may run through it —`,
     `only things that must be read may not. If a composition needs the lower`,
     `third, move it up rather than shrinking it.`,
+    ``,
+    `The band is that tall for two reasons: the words themselves, and the`,
+    `phone. On TikTok the post's caption, the username, the music ticker and`,
+    `the row of buttons cover the bottom ${PHONE_UI.bottom} px of the video whatever is`,
+    `underneath them, and Reels and Shorts are much the same, so the captions`,
+    `sit just above that line and the picture sits above the captions.`,
   ];
 }
 
@@ -687,212 +694,28 @@ export async function runExplainer(
     `When it is done, say DONE and the one-line title of the video.`,
   ].join("\n");
 
-  // The subscription, never a card — the same rule as the script writer.
-  const environment = { ...process.env };
-  delete environment.ANTHROPIC_API_KEY;
-  delete environment.ANTHROPIC_AUTH_TOKEN;
-
-  // A working ffmpeg, first on the path.
-  //
-  // The skill's renderer calls plain `ffmpeg`, and on this machine that is
-  // Homebrew's 9.0.1, which will not start at all: it is linked against
-  // libx265.216.dylib and the installed x265 is 4.3, which does not have it.
-  // A real run was spent on the model noticing that and finding a workaround
-  // by itself, which is luck rather than engineering — so the one this
-  // engine already uses for everything else is put in front of it.
-  const { bin } = await ffmpegInfo();
-  const ffmpegDir = path.dirname(bin);
-  if (ffmpegDir && ffmpegDir !== ".") {
-    environment.PATH = `${ffmpegDir}:${environment.PATH ?? ""}`;
-  }
-
   log(`Making a ${STYLES[style].label.toLowerCase()} with the ${style} skill…`);
   log(`  working in ${path.relative(ROOT, work)}`);
   log(`  this writes its own animation, so it takes a while — ${quality === "final" ? "an hour is normal for a final" : "minutes for a draft"}`);
 
-  const child = spawn(
-    "claude",
-    [
-      "-p",
-      // Streamed, not buffered.
-      //
-      // The default prints one block when the turn ends, which for a job that
-      // runs for forty minutes means a blank log for forty minutes — and a
-      // blank log is indistinguishable from a hang. Each event is turned into
-      // one line below, so the page can show what it is doing now.
-      "--output-format",
-      "stream-json",
-      "--verbose",
-      "--model",
-      env.claudeModel,
-      // It has to write a page and run a renderer, which nothing else in this
-      // app is allowed to do. The folder below is the only one it is given.
-      "--add-dir",
-      work,
-      "--permission-mode",
-      "acceptEdits",
-      "--allowedTools",
-      "Read,Write,Edit,Glob,Grep,Bash,WebFetch,Skill",
-    ],
-    { cwd: work, env: environment, stdio: ["pipe", "pipe", "pipe"] },
-  );
-
-  let said = "";
-  let trouble = "";
-  /*
-   * The title, taken from the model's words rather than from the raw stream.
-   *
-   * It used to be found by running /DONE[:\s-]*(.+)/i over everything the CLI
-   * had printed — which is a sequence of JSON events, not prose. The first
-   * "done" in that blob won, and on this run that was the word inside the
-   * skill's own text ("the working done on them is real"), so the library
-   * showed a video called "on them is real. If you are unsure of a step…".
-   * Reading it from the text blocks, and keeping the last one, gets the line
-   * the model actually meant as its answer.
-   */
-  let announced = "";
-  /*
-   * A box rather than a variable.
-   *
-   * Every assignment to this happens inside the stream handler, and the
-   * compiler does not follow assignments made in a callback: it decides the
-   * variable is still null at the end of the function and narrows the check
-   * below to nothing at all. A property on an object is not narrowed that way.
-   */
-  const spent: {
-    used: { inTokens: number; outTokens: number; costUsd: number; turns: number } | null;
-  } = { used: null };
-  const stop = () => child.kill("SIGKILL");
-  signal?.addEventListener("abort", stop, { once: true });
-
-  /**
-   * One line of log per event.
-   *
-   * What a person watching wants to know is which part of the job it is on —
-   * writing the page, taking stills, rendering — and those are visible in the
-   * tool calls. Its prose is worth showing too, but trimmed: the model
-   * narrates at length and the log is a progress bar, not a transcript.
-   */
-  /**
-   * A line every half minute, even when nothing is happening.
-   *
-   * The longest step by far is the one that produces no tool calls: writing
-   * the page. On a real run the log went quiet from 15:27 to 15:34 — seven
-   * minutes of silence in the middle of a job that was working perfectly —
-   * and silence is indistinguishable from a hang. So the log says what it is
-   * waiting for and how long it has been waiting.
-   */
-  const startedAt = Date.now();
-  let lastAt = Date.now();
-  let doing = "starting up";
-  const since = () => {
-    const s = Math.round((Date.now() - startedAt) / 1000);
-    return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
-  };
-  const heartbeat = setInterval(() => {
-    if (Date.now() - lastAt < 28_000) return;
-    log(`  …still ${doing} — ${since()}`);
-    lastAt = Date.now();
-  }, 10_000);
-
-  let buffer = "";
-  const heard = (chunk: string) => {
-    buffer += chunk;
-    const lines = buffer.split("\n");
-    buffer = lines.pop() ?? "";
-    for (const line of lines) {
-      if (!line.trim()) continue;
-      said += line + "\n";
-      let event: Record<string, unknown>;
-      try {
-        event = JSON.parse(line) as Record<string, unknown>;
-      } catch {
-        continue;
-      }
-      // The CLI's last event carries what the turn used. It is the only
-      // honest number available here, so it goes in the log: on a plan you
-      // are not billed this, you spend quota — but the tokens are the tokens,
-      // and a person deciding whether to make a second draft deserves to know
-      // what the first one took.
-      if (event.type === "result") {
-        const used = event.usage as Record<string, number> | undefined;
-        const cost = event.total_cost_usd as number | undefined;
-        const turns = event.num_turns as number | undefined;
-        if (used || cost !== undefined) {
-          spent.used = {
-            inTokens:
-              (used?.input_tokens ?? 0) +
-              (used?.cache_creation_input_tokens ?? 0) +
-              (used?.cache_read_input_tokens ?? 0),
-            outTokens: used?.output_tokens ?? 0,
-            costUsd: cost ?? 0,
-            turns: turns ?? 0,
-          };
-        }
-      }
-
-      const message = event.message as { content?: unknown[] } | undefined;
-      for (const part of message?.content ?? []) {
-        const piece = part as { type?: string; text?: string; name?: string; input?: Record<string, unknown> };
-        if (piece.type === "text" && piece.text?.trim()) {
-          // An em dash is what it actually writes, and the title comes back
-          // wrapped in markdown bold more often than not.
-          const done = /^\s*DONE\b[:\s\u2014\u2013-]*(.+?)\s*$/m.exec(piece.text);
-          if (done) {
-            const clean = done[1].replace(/\*\*/g, "").replace(/["`]/g, "").trim();
-            if (clean) announced = clean.slice(0, 80);
-          }
-          const first = piece.text.trim().split("\n").find((l) => l.trim());
-          if (first) {
-            lastAt = Date.now();
-            log(`  ${first.slice(0, 150)}`);
-          }
-        }
-        if (piece.type === "tool_use") {
-          const input = piece.input ?? {};
-          const what =
-            (input.command as string) ??
-            (input.file_path as string) ??
-            (input.pattern as string) ??
-            "";
-          lastAt = Date.now();
-          // What it is doing now, for the heartbeat to repeat while it is
-          // quiet. A page is written in one long turn with no tool calls at
-          // all, so the thing to name is what comes *after* the last call.
-          const name = String(piece.name);
-          if (name === "Write" && /\.html$/.test(what)) doing = "writing the animation";
-          else if (name === "Write" && /render\.mjs$/.test(what)) doing = "about to write the page";
-          else if (name === "Bash" && /render\.mjs/.test(what)) doing = "rendering frames";
-          else if (name === "Bash" && /--stills/.test(what)) doing = "checking its own stills";
-          else if (name === "Read" || name === "Skill") doing = "reading the skill";
-          else if (name === "Edit") doing = "fixing what it found";
-          else doing = "working";
-          log(`  ${name}${what ? `: ${String(what).replace(/\s+/g, " ").slice(0, 120)}` : ""}`);
-        }
-      }
-    }
-  };
-
-  child.stdout.on("data", (d) => heard(String(d)));
-  child.stderr.on("data", (d) => (trouble += d));
-  child.stdin.end(prompt);
-
-  const code = await new Promise<number>((resolve, reject) => {
-    child.on("error", reject);
-    child.on("close", (status) => resolve(status ?? 0));
-  }).finally(() => {
-    clearInterval(heartbeat);
-    signal?.removeEventListener("abort", stop);
+  const { code, announced, said, trouble } = await runSkill({
+    work,
+    prompt,
+    log,
+    signal,
+    // What a tool call means while an explainer is being made. A page is
+    // written in one long turn with no tool calls at all, so the thing to
+    // name is what comes *after* the last call.
+    doing: (name, what) => {
+      if (name === "Write" && /\.html$/.test(what)) return "writing the animation";
+      if (name === "Write" && /render\.mjs$/.test(what)) return "about to write the page";
+      if (name === "Bash" && /render\.mjs/.test(what)) return "rendering frames";
+      if (name === "Bash" && /--stills/.test(what)) return "checking its own stills";
+      if (name === "Read" || name === "Skill") return "reading the skill";
+      if (name === "Edit") return "fixing what it found";
+      return undefined;
+    },
   });
-  log(`The skill finished after ${since()}`);
-  const used = spent.used;
-  if (used) {
-    log(
-      `  it used ${(used.inTokens / 1000).toFixed(0)}k in / ` +
-        `${(used.outTokens / 1000).toFixed(1)}k out over ${used.turns} turns` +
-        (used.costUsd ? ` — about $${used.costUsd.toFixed(2)} at list prices` : ""),
-    );
-  }
 
   if (signal?.aborted) throw new Error("Cancelled.");
 

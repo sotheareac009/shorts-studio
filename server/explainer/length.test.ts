@@ -328,7 +328,7 @@ check("the sign-off keeps its paragraph breaks", () => {
 });
 
 check("the ask is never told to sit where the captions will be burned", () => {
-  // A 9:16 render with captions claims everything below y=1540; a centred ask
+  // A 9:16 render with captions claims everything below CAPTION_BAND; a centred ask
   // is fine, an ask pushed to the lower edge is not.
   const brief = briefFor(
     { idea, seconds: 120, captionBand: true, format: "9:16" },

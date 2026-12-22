@@ -26,7 +26,7 @@ import { capture } from "../../motion/capture.ts";
 import type { ExplainerRequest, ExplainerResult } from "../run.ts";
 import { pageFor } from "./page.ts";
 import { paceLabel } from "../pace.ts";
-import { planLesson, sheetFor, stepsFor, targetFor, type Plan } from "./plan.ts";
+import { planLesson, sheetFor, shortestFor, stepsFor, targetFor, type Plan } from "./plan.ts";
 import { fitToVoice, lessonNarration, worthRecutting } from "./narration.ts";
 import { soundtrack } from "./sound.ts";
 import { speakLesson } from "../voice.ts";
@@ -63,6 +63,15 @@ export async function runLesson(
     `${asked}s of lesson at a ${paceLabel(request.pace)} pace is ${steps} steps, ` +
       `four beats each — ${steps * 4 + 3} cards in all.`,
   );
+  // Said out loud rather than discovered afterwards in the finished length.
+  const shortest = shortestFor(steps, request.pace);
+  if (shortest > asked + 1) {
+    log(
+      `  ${steps} steps cannot be said in under ${shortest}s, so this one will ` +
+        `run to about that rather than ${asked}s — every card has a floor, and ` +
+        `two steps is the fewest a lesson is allowed.`,
+    );
+  }
   const lesson = await writeLesson(
     {
       idea: request.idea,

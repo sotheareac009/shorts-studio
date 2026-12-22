@@ -85,11 +85,13 @@ export { QUIET };
 /**
  * The gap at the end of every other card.
  *
- * Measured, not guessed: on a lesson made at 1.25× the voice ran for 13.5
- * unbroken seconds across three cards — one sentence ending exactly where
- * the next began, three times, with nothing in between. A listener cannot
- * tell where one idea stops. Four of that film's twenty stretches of speech
- * ran past their own card.
+ * It exists because a lesson made at 1.25× once ran for 13.5 unbroken
+ * seconds across three cards — one sentence ending exactly where the next
+ * began, three times, with nothing in between, and a listener cannot tell
+ * where one idea stops. It is 0.15s, and not the 0.9s that fixed that, for
+ * the reason written over the constant in plan.ts: with `LEAD` it is the
+ * whole gap between two lines, and that gap has to match the breath the
+ * voice already takes inside a line or the film sounds unsteady.
  */
 export { BREATH };
 
@@ -102,6 +104,40 @@ export { BREATH };
  * use shrinks with the dial: at 0.7 it says about a tenth less on a card that
  * is on screen a good deal longer, and the difference is silence.
  */
+/**
+ * What a digit costs, in characters of ordinary speech.
+ *
+ * A budget counted in characters assumes every character takes about as long
+ * to say as every other, and for words that is near enough. For digits it is
+ * not even close: a reader says "192.168.1.24" one digit at a time, as nine
+ * separate words, and the dots out loud as well.
+ *
+ * Measured on this engine, on a three-minute Khmer lesson that happened to
+ * teach IP addresses. Its ordinary lines ran at 13.2 characters a second.
+ * Line 11 held two addresses and took 10.7 seconds of speech for 53
+ * characters — 4.6 a second. Taking the words at the ordinary rate leaves
+ * 8.5 seconds for 18 digits, which is 0.47s each against 0.076s for an
+ * ordinary character. Line 13, one address, gave 0.43s. So a digit is worth
+ * about six characters, and that is the number.
+ *
+ * It matters because the unweighted count let three lines run two and three
+ * times past the speech their cards were sized for. Nothing was played fast
+ * — a lesson re-cuts its picture to the voice — so instead those three cards
+ * simply hung there while the voice recited numbers, which is what "it speeds
+ * up in places and drags in others" sounds like from the other side.
+ */
+const DIGIT = 6;
+
+/**
+ * How long a line really is, in characters-of-speech.
+ *
+ * Only digits are weighted. Latin words inside Khmer — "router", "iPhone",
+ * "DNS" — were the other suspect and they are not guilty: the same film read
+ * them at the ordinary rate, because they are said as words, not spelled out.
+ */
+export const spokenCost = (say: string): number =>
+  say.length + (say.match(/\d/g)?.length ?? 0) * (DIGIT - 1);
+
 export function budgetFor(beat: Beat, language: string, pace?: string | number): number {
   // The card, less the quiet at each end, is the speaking time; the rate is
   // how much speech fits in a second. That is the whole of it — there is no
@@ -316,7 +352,13 @@ export async function lessonNarration(
       `${i + 1}. [${beat.at.toFixed(1)}s–${(beat.at + beat.length).toFixed(1)}s, ${who}]`,
       `   On screen: ${onScreen(lesson, beat)}`,
       `   Your job: ${JOBS[beat.kind]}`,
-      `   At most ${budget} characters.`,
+      // Nine tenths of the stated budget, not eight. Eight was measured and
+      // did nothing: the lines were already coming in at about three quarters
+      // of their card, so a floor at 72% of it was a floor they had cleared
+      // before it existed, and the median line length moved 3.03s to 3.14s —
+      // noise. The band has to start above where the model already writes or
+      // it is not a band.
+      `   ${Math.round(budget * 0.9)} to ${budget} characters — aim for the top of it.`,
     ].join("\n");
   });
 
@@ -345,6 +387,20 @@ export async function lessonNarration(
     `  and every card that does that makes the lesson longer than the length it`,
     `  was asked for. ${beats.length} lines a few characters over is half a`,
     `  minute of video nobody asked for.`,
+    `- **And do not come in short, either. Every line should be about as long`,
+    `  as every other one.** This is the single thing that separates a clean`,
+    `  voiceover from a ragged one, and it is not about the words: a short line`,
+    `  is read *faster* than a long one by the same reader, so a film of`,
+    `  two-second and seven-second lines is heard as a voice that speeds up and`,
+    `  slows down, even though nothing was ever sped up. A voiceover worth`,
+    `  copying runs about four and a quarter seconds a phrase and almost never`,
+    `  past six. Write to the top of each card's range and they all land there.`,
+    `- **A number the viewer can read off the card is not read out.** A card`,
+    `  showing 192.168.1.24 is spoken as "the phone's number" or "the first`,
+    `  one" — never as the digits, because a reader says them one at a time and`,
+    `  nine digits is four seconds of counting that nobody can hold in their`,
+    `  head anyway. Short numbers that *are* the lesson are said normally: a`,
+    `  port 80, a port 443, two devices, four numbers in an address.`,
     `- Never describe the screen. Not "here we see", not "on the left", not "this`,
     `  diagram shows". The viewer is looking at it. Teach the thing instead.`,
     `- Never say anything a later card will say. Each line earns its own card.`,
@@ -363,11 +419,27 @@ export async function lessonNarration(
   log(`Writing ${beats.length} lines of ${language}, one for each card…`);
   const { lines } = await askJson(prompt, schema, { timeoutMs: 10 * 60_000 });
 
-  const over = lines.filter((say, i) => say.length > budgetFor(beats[i], language, pace) * 1.25).length;
+  const over = lines.filter((say, i) => spokenCost(say) > budgetFor(beats[i], language, pace) * 1.25).length;
   if (over) {
     log(
       `  ${over} line(s) came back long for their card — those cards will hold ` +
         `longer rather than be read fast, so the lesson runs over its length`,
+    );
+  }
+  // Short lines were never reported, because a short line breaks nothing: it
+  // fits, the card holds, the film is if anything under its length. What it
+  // breaks is the *sound* — the same reader says a two-second line faster
+  // than a five-second one, so a film of uneven lines is heard as a voice
+  // that speeds up and slows down. Measured on a 30-second lesson: its lines
+  // ran 1.3s to 7.4s and its reading speed swung 13.6% around the median,
+  // against 4.2s phrases in the voiceover it is held to.
+  const short = lines.filter(
+    (say, i) => spokenCost(say) < budgetFor(beats[i], language, pace) * 0.55,
+  ).length;
+  if (short) {
+    log(
+      `  ${short} line(s) came back short for their card — a short line is read ` +
+        `quicker than a long one, so this is where an uneven voice comes from`,
     );
   }
   return lines.map((say, i) => ({

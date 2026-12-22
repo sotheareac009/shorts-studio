@@ -55,8 +55,15 @@ export const floorFor = (kind: BeatKind, pace?: string | number): number =>
  * They live here because they are properties of the clock rather than of the
  * script, and every length in this file is built out of them. narration.ts
  * re-exports them, since that is where they are reasoned about.
+ *
+ * `LEAD` and `BREATH` are two halves of one number: the silence between the
+ * last word of one card and the first word of the next is `BREATH + LEAD`,
+ * and that total is what a listener hears as the lesson's rhythm. It is
+ * 0.4s, measured off a voiceover whose steadiness was the thing to copy —
+ * see the note on BREATH. The split is uneven on purpose: the cut falls
+ * early in the gap, so the picture changes and the voice follows it.
  */
-export const LEAD = 0.35;
+export const LEAD = 0.25;
 
 /**
  * When the current card is drawn as settled, and the reveal is over.
@@ -72,7 +79,31 @@ export const LEAD = 0.35;
  */
 export const REVEAL = 1.5;
 export const QUIET = 2;
-export const BREATH = 0.9;
+
+/**
+ * The quiet a card keeps at its end, before the cut.
+ *
+ * This was 0.9, and 0.9 was wrong. The reasoning behind it was sound — a
+ * lesson at 1.25x once ran 13.5 unbroken seconds across three cards, one
+ * sentence ending exactly where the next began — but the cure was three
+ * times the disease. With `LEAD` it put 1.25s between every pair of lines,
+ * against the ~0.3s the engine already breathes *inside* a line, and two gap
+ * lengths in one film is what a listener hears as unsteady.
+ *
+ * The number comes off the reference voiceover, measured with
+ * explainer/measure.ts: 67 silences, median 0.40s, spread 0.11s, longest
+ * 0.76s, the voice talking 86% of the film. Ours, on the same measure,
+ * read median 0.47s but spread 0.55s and longest 1.89s — bimodal, exactly
+ * as a 0.3s breath mixed with a 1.25s gap must be. So `BREATH + LEAD` is
+ * now 0.4s, which is both the reference's median and near enough to the
+ * engine's own in-line breath that the two cannot be told apart.
+ *
+ * `QUIET` and `REVEAL` stay long, and are the only two long gaps left: they
+ * are the style's two deliberate silences, one for thinking and one for the
+ * answer landing. A steady film is not a film with no pauses — it is a film
+ * whose pauses all mean something.
+ */
+export const BREATH = 0.15;
 
 /** The quiet before this kind of card's voice starts. */
 export const leadFor = (kind: BeatKind): number => (kind === "answer" ? REVEAL : LEAD);
@@ -132,6 +163,28 @@ const AROUND = floorFor("open") + floorFor("recap") + floorFor("close");
  * rather than the arithmetic: nobody remembers seven things from one video,
  * and one thing is not a lesson.
  */
+/**
+ * The shortest a lesson of this many steps can honestly be.
+ *
+ * Every beat has a floor in seconds of speech, and a step is four beats, so a
+ * lesson cannot be squeezed under the sum of them however few seconds are
+ * asked for. Worth knowing because the asking is silent about it: 30 seconds
+ * was asked for and a 51.5-second film came back, 72% over, with nothing in
+ * the log to say why. `stepsFor` will not go below two steps — one thing is
+ * not a lesson — and two steps plus the title, the recap and the sign-off
+ * come to the better part of a minute.
+ */
+export const shortestFor = (steps: number, pace?: string | number): number =>
+  Math.round(
+    (AROUND +
+      steps *
+        (floorFor("explain", pace) +
+          floorFor("example", pace) +
+          floorFor("quiz", pace) +
+          floorFor("answer", pace))) *
+      10,
+  ) / 10;
+
 export function stepsFor(seconds: number, pace?: string | number): number {
   const target = targetFor(seconds);
   const ideal = IDEAL / paceValue(pace);

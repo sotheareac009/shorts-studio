@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 import { NATURAL, QUICKEST, SLOWEST, paceGiven, paceLabel, paceValue, paceWord } from "./pace.ts";
 import { voicePace } from "./voice.ts";
 import { budgetFor } from "./lesson/narration.ts";
-import { planLesson, stepsFor } from "./lesson/plan.ts";
+import { QUIET, leadFor, planLesson, stepsFor } from "./lesson/plan.ts";
 import type { Lesson, Step } from "./lesson/write.ts";
 
 let failed = 0;
@@ -108,9 +108,9 @@ check("every position of the slider still leaves the question its silence", () =
         if (beat.kind !== "quiz") continue;
         // Khmer's measured 14 characters a second, quickened or slowed by
         // the dial — a faster voice says the same budget in less time.
-        const quiet = beat.length - 0.35 - budgetFor(beat, "Khmer", dial) / (14 * dial);
+        const quiet = beat.length - leadFor(beat.kind) - budgetFor(beat, "Khmer", dial) / (14 * dial);
         assert.ok(
-          quiet >= 2,
+          quiet >= QUIET - 0.01,
           `at ${dial.toFixed(2)}× and ${seconds}s only ${quiet.toFixed(1)}s to think in`,
         );
       }

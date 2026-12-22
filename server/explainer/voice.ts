@@ -156,6 +156,30 @@ const GAP = 0.1;
 const ROLLS = 3;
 
 /**
+ * How wrong a take is, for choosing between two that both failed.
+ *
+ * Not every fault is the same size, and the engine's `ok` flag cannot say so:
+ * a take 1.5 dB off its loudness target and a take reading at a seventh of
+ * the film's speed are both simply "not ok". Ranked, they are nothing alike —
+ * one is inaudible, the other is the only thing a listener will hear.
+ *
+ * So pace dominates, because length is what a listener notices and what the
+ * picture is then cut to; a misread sentence is next, because it costs
+ * meaning; drift is last, because it is a shade of voice. Loudness is not
+ * here at all: it is fixed in the mix afterwards.
+ */
+export const wrongness = (check: Check | undefined): number =>
+  check === undefined || check.ok
+    ? 0
+    : Math.min(check.offPace, 6) * 2 + check.misread + check.drifted * 0.25;
+
+/** Whichever of two takes is the worse one, for keeping the other. */
+export const worseOf = (a: Check | undefined, b: Check | undefined): Check | undefined =>
+  wrongness(b) < wrongness(a) ? a : b;
+
+
+
+/**
  * Close enough to fitting.
  *
  * A twentieth of a second is under the error in measuring a wav and nobody
@@ -962,10 +986,20 @@ async function speakAndMix(
         const next = path.join(takes, `${nameFor(line.say)}-again.wav`);
         const again = (await speak(line.say, next, { ...voiceSettings, film })).check;
         rolledAgain++;
-        // Only a take the engine passes replaces one it failed. Two failed
-        // takes are not an improvement on each other, and the first at least
-        // has the pace the rest of the narration was timed against.
-        if (again?.ok) {
+        // A take the engine passes always replaces one it failed. A take it
+        // also fails replaces it when it is *less wrong* — which is the whole
+        // of a bug that shipped a ruined line.
+        //
+        // The rule here used to be "only a passing take replaces a failed
+        // one", on the reasoning that two failed takes are not an improvement
+        // on each other. They very much can be. Measured: line 10 of a
+        // 45-second lesson came back as 20.5 seconds of audio for fifteen
+        // syllables — 0.73 syllables a second against the film's 5.06, which
+        // the engine reported as 371% off. It was rolled twice more. Neither
+        // roll came back perfect, so both were deleted and the 20.5-second
+        // ruin was kept and shipped, in a 49-second film. One bad take in
+        // eleven took the reading-speed spread from 14% to 43% on its own.
+        if (again?.ok || worseOf(verdict, again) === verdict) {
           await rename(next, raw);
           verdict = again;
         } else {
@@ -1199,11 +1233,15 @@ async function speakAndMix(
         assFile,
         toAss(cues, {
           style: "pop",
+          // Bottom, and not a choice: the band run.ts claims and the stage
+          // lesson/page.ts ends are both at the bottom, so the captions
+          // cannot move without them. The explainer used to burn 316 px
+          // lower still, on the grounds that its picture has text all over
+          // the frame and the words should get out of the way — and they got
+          // out of the way straight into TikTok's caption and buttons.
           position: "bottom",
           uppercase: false,
           colours: request.colours,
-          // The band the skill is told to keep clear — see CAPTION_BAND.
-          y: 1712,
         }),
       );
       log(`  ${cues.length} caption cues, one word at a time`);

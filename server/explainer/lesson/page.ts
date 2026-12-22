@@ -37,6 +37,8 @@
 import type { Lesson } from "./write.ts";
 import type { Plan } from "./plan.ts";
 import { mix, on, tint, type LessonTheme } from "./theme.ts";
+import { CAPTION_BAND } from "../../captions.ts";
+import { FRAME_H } from "../../images.ts";
 
 export interface PageRequest {
   lesson: Lesson;
@@ -48,9 +50,11 @@ export interface PageRequest {
    * Keep the bottom strip clear: captions will be burned into it.
    *
    * The strip is not a guess. `captionBand` in run.ts tells the skill that
-   * nothing readable may sit below y=1540 of 1920, because that is where the
-   * voiceover draws two lines of large type centred at y≈1712 — so this page
-   * ends its stage at exactly the same line rather than at a tidier number.
+   * nothing readable may sit below `CAPTION_BAND` of 1920, because that is
+   * where the voiceover draws its line of large type — so this page ends its
+   * stage at exactly the same line rather than at a tidier number. The band
+   * is wide because the phone's own interface takes the bottom of the frame
+   * before the captions do; see PHONE_UI.
    */
   captionBand: boolean;
   /** The beat sheet, which the narration writer reads back out of the page. */
@@ -74,11 +78,12 @@ export function pageFor(request: PageRequest): string {
   const onAccent = on(theme.accent, "#101014");
   const onGood = on(theme.good, "#0b1410");
 
-  // 380 of 1920 is the band voice.ts writes into; the same share of any other
-  // height, and less in landscape, where the captions are a single line.
+  // The band voice.ts burns into, as a share of the frame it was measured in
+  // so that a page of another height keeps the same proportion — and less in
+  // landscape, where no captions are burned at all.
   const portrait = height > width;
   const band = captionBand
-    ? Math.round(height * (portrait ? 380 / 1920 : 0.14))
+    ? Math.round(height * (portrait ? (FRAME_H - CAPTION_BAND) / FRAME_H : 0.14))
     : Math.round(height * 0.05);
 
   const data = JSON.stringify({

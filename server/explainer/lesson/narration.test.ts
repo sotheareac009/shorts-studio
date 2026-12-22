@@ -13,7 +13,7 @@
  * question keeps the silence a question is for.
  */
 import assert from "node:assert/strict";
-import { BREATH, budgetFor, fitToVoice, leadFor, matchesPlan, QUIET, worthRecutting } from "./narration.ts";
+import { BREATH, budgetFor, fitToVoice, leadFor, matchesPlan, QUIET, spokenCost, worthRecutting } from "./narration.ts";
 import { placement } from "../voice.ts";
 import { floorFor, planLesson, stepsFor } from "./plan.ts";
 import type { Lesson, Step } from "./write.ts";
@@ -61,6 +61,27 @@ const LENGTHS = [45, 60, 90, 120, 180, 240];
  */
 const spoken = (beat: { kind: string; length: number }, language: string, pace = 1) =>
   budgetFor(beat as never, language, pace) / ((language === "Khmer" ? 14 : 13.5) * pace);
+
+check("a line of digits is counted at what it costs to say", () => {
+  // The measurement behind this is on DIGIT in narration.ts. Words are
+  // counted as they are written; digits are counted at six times that,
+  // because a reader says each one as its own word.
+  assert.equal(spokenCost("Network"), 7, "a plain word was weighted");
+  assert.equal(spokenCost("router DNS packet"), 17, "Latin words inside Khmer were weighted");
+  // "192.168.1.24" is 12 characters and 9 digits: 12 + 9 x 5.
+  assert.equal(spokenCost("192.168.1.24"), 57);
+  // The line that started this. 69 characters, 18 digits, and the card it was
+  // written for was sized for 59 characters of speech.
+  const real = "iPhone \u1798\u17b6\u1793\u179b\u17c1\u1781 192.168.1.24 \u17a0\u17be\u1799 Smart TV \u1798\u17b6\u1793\u179b\u17c1\u1781 192.168.1.30 \u1781\u17bb\u179f\u1782\u17d2\u1793\u17b6\u17d4";
+  assert.ok(
+    spokenCost(real) > real.length * 2,
+    `two addresses cost ${spokenCost(real)} against ${real.length} characters written`,
+  );
+  // And a line with no digits is exactly its own length, so nothing that was
+  // fitting before is pushed over by this.
+  const plain = "\u1793\u17c1\u178f\u179c\u17bc\u1780\u1782\u17ba\u17a7\u1794\u1780\u179a\u178e\u17cd\u1797\u17d2\u1787\u17b6\u1794\u17cb\u1782\u17d2\u1793\u17b6\u17d4";
+  assert.equal(spokenCost(plain), plain.length);
+});
 
 console.log("keeping a lesson's voice on the card it was written for");
 
@@ -120,10 +141,17 @@ check("a question card keeps more silence than a teaching card", () => {
   const explain = plan.beats.find((b) => b.kind === "explain")!;
   const quiz = plan.beats.find((b) => b.kind === "quiz")!;
   const quiet = (b: typeof explain) => b.length - leadFor(b.kind) - spoken(b, "English");
-  assert.ok(quiet(explain) > 0.5, "the explain card runs straight into the next");
+  // Tied to the constants, not to a number: a teaching card keeps its breath
+  // and no more, and the question keeps the whole thinking silence. Pinning
+  // 0.5 here is what made this check pass while the gap was three times what
+  // it should have been.
   assert.ok(
-    quiet(quiz) > quiet(explain) * 1.8,
-    "the question card does not hold long enough to think in",
+    quiet(explain) >= BREATH - 0.01,
+    `the explain card runs straight into the next (${quiet(explain).toFixed(2)}s)`,
+  );
+  assert.ok(
+    quiet(quiz) >= QUIET - 0.01 && quiet(quiz) > quiet(explain) * 1.8,
+    `the question card does not hold long enough to think in (${quiet(quiz).toFixed(2)}s)`,
   );
 });
 
@@ -274,7 +302,7 @@ check("a lesson whose lines all fit is not re-drawn for nothing", () => {
   assert.equal(worthRecutting(plan, exact), false, "it would re-render four minutes for nothing");
   const longer = fitToVoice(
     plan,
-    plan.beats.map((b, i) => b.length - leadFor(b.kind) - 0.9 + (i === 5 ? 0.6 : 0)),
+    plan.beats.map((b, i) => b.length - leadFor(b.kind) - BREATH + (i === 5 ? 0.6 : 0)),
   );
   assert.equal(worthRecutting(plan, longer), true, "a card that has to move was called settled");
 });

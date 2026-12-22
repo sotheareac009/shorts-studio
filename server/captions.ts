@@ -322,6 +322,32 @@ const LOOKS: Record<Exclude<CaptionStyle, "pop">, AssLook> = {
 };
 
 /**
+ * How much of a 1080x1920 frame the phone's own interface covers.
+ *
+ * TikTok publishes no safe-area spec: there is no official number to look
+ * up, and the figures vendors measure differ by more than the thing being
+ * measured. For the bottom of a 1080x1920 video they run from 240 px to
+ * 660 px, with 320-480 the common range for an ordinary post and 660 only
+ * for an in-feed ad. The post's caption, the username, the music ticker and
+ * the lower half of the button rail all live down there, and Reels and
+ * Shorts put their own furniture in much the same place.
+ *
+ * 480 is the top of that common range, chosen deliberately. A caption that
+ * clears it is readable on all three apps. The two mistakes are not the same
+ * size: a hundred pixels too cautious puts the words a little higher than
+ * the reference, and a hundred pixels too bold means the viewer cannot read
+ * them at all.
+ */
+export const PHONE_UI = {
+  /** Caption, username, music ticker, and the button rail's lower half. */
+  bottom: 480,
+  /** The search button and the "Following / For you" tabs. */
+  top: 240,
+  /** The button rail on the right, and the rounded corners on both sides. */
+  side: 120,
+} as const;
+
+/**
  * "Pop + highlight", measured off a funshort.app video frame by frame rather
  * than designed. Every number here came from `reference/funshort_reference.mp4`
  * (1080×1920, 30 fps) and can be re-derived from it:
@@ -358,8 +384,17 @@ const POP = {
    * position is the line box's centre, and this font's vertical metrics put
    * the drawn glyphs 8 px above it. Measured against the reference's ink
    * centre of y = 1501, so this is 1509.
+   *
+   * This is the reference's own line and it is no longer the default: see
+   * `POP_SAFE_Y` below. It is kept because every other number here is
+   * measured against the same frames, and because it is the line to come
+   * back to if the phone interface this now dodges ever changes shape.
    */
   y: 1509,
+  /** How far the ink sits above `y`, from this font's vertical metrics. */
+  inkAbove: 8,
+  /** The drawn height of one line of this type: 83 px of ink, measured. */
+  inkHeight: 83,
   /**
    * The group enters at 84% and reaches full size in 110 ms.
    *
@@ -377,15 +412,17 @@ const POP = {
    * The width the frame actually allows, which is a different thing from
    * `maxWidth` above.
    *
-   * `maxWidth` is a look — the reference keeps its lines short. This is the
-   * edge of the picture: 1080 less a 40 px margin each side, less a margin of
-   * error, because `pxPerGrapheme` is an average and a cluster can run 10%
-   * over it. A group is never allowed past this however few words it holds,
-   * and a single word that cannot fit is condensed until it does. Before this
-   * there was no such limit when a group had fewer than `minWords` in it, so
-   * one long word ran off both edges of the video.
+   * `maxWidth` is a look — the reference keeps its lines short. This is what
+   * the phone allows: 1080 less the button rail on the right and the same
+   * margin on the left, which is 840. It was 880 — the picture's own edge
+   * less 40 px — and that is 20 px per side under TikTok's like, comment and
+   * share buttons, which sit at exactly the height the words do. A group is
+   * never allowed past this however few words it holds, and a single word
+   * that cannot fit is condensed until it does. Before any of this there was
+   * no limit at all when a group had fewer than `minWords` in it, so one long
+   * word ran off both edges of the video.
    */
-  hardWidth: 880,
+  hardWidth: FRAME_W - 2 * PHONE_UI.side,
   /**
    * Mean width of one Khmer cluster at this size, for deciding where a group
    * ends. Measured on the reference's own two groups as rendered here: 558 px
@@ -397,6 +434,81 @@ const POP = {
    */
   pxPerGrapheme: 51,
 } as const;
+
+/**
+ * Where the pop line goes: as low as it can sit and still be read.
+ *
+ * Derived rather than chosen, from the measured size of the type. The ink is
+ * 83 px tall and sits 8 px above `\pos`, and the outline and the drop shadow
+ * hang a further 10.5 px below it, so the lowest `\pos` that keeps every
+ * drawn pixel out of the bottom `PHONE_UI.bottom` is this one: 1396, with
+ * the shadow's last row landing exactly on 1440.
+ */
+export const POP_SAFE_Y = Math.floor(
+  FRAME_H - PHONE_UI.bottom - (POP.inkHeight / 2 + POP.outline + POP.shadow) + POP.inkAbove,
+);
+
+/**
+ * Every pixel the pop line draws, for whoever has to keep clear of it.
+ *
+ * The numbers are all measured and all in `POP` above; this is them put
+ * together, so that a check can ask where the words actually land instead of
+ * repeating the arithmetic and drifting from it.
+ */
+export function popInk(y: number = POP_SAFE_Y): { top: number; bottom: number; width: number } {
+  const centre = y - POP.inkAbove;
+  return {
+    top: centre - POP.inkHeight / 2 - POP.outline,
+    // The shadow is cast down and to the right, so it is the last thing drawn.
+    bottom: centre + POP.inkHeight / 2 + POP.outline + POP.shadow,
+    width: POP.hardWidth,
+  };
+}
+
+/**
+ * The pop line centred in the frame, for `position: "middle"`.
+ *
+ * The ink, not the box: `\pos` sits 8 px under the glyphs, so putting the
+ * position itself on 960 would hang the words slightly low of centre.
+ */
+export const POP_MIDDLE_Y = FRAME_H / 2 + POP.inkAbove;
+
+/**
+ * Where the pop line goes for a chosen position.
+ *
+ * It ignored the position until now, and said so in a comment — the style was
+ * measured off one reference video and pinned where that video put it. That
+ * was defensible while the only honest answer was "the reference's line", and
+ * it stopped being defensible once the page offered a Middle/Bottom switch
+ * that silently did nothing for the style it ships with.
+ */
+export function popLine(position: CaptionPosition | undefined): number {
+  return position === "middle" ? POP_MIDDLE_Y : POP_SAFE_Y;
+}
+
+/**
+ * The strip a picture must keep clear for the captions, at a position.
+ *
+ * Rounded outwards to a tidy ten, so a tall cluster or a heavy outline still
+ * has room. A brief is given these numbers; nothing anywhere repeats the
+ * arithmetic.
+ */
+export function captionBandFor(position: CaptionPosition): { top: number; bottom: number } {
+  const ink = popInk(popLine(position));
+  return { top: Math.floor(ink.top / 10) * 10, bottom: Math.ceil(ink.bottom / 10) * 10 };
+}
+
+/**
+ * The top of the strip the captions need, for a picture that has to keep it
+ * clear.
+ *
+ * A cartoon or an explainer draws its own signs, titles and cards, and will
+ * happily put one exactly where the words land — one real video came back
+ * with a label under the caption. Those briefs are given this number, so the
+ * band and the captions cannot drift apart: it is the highest pixel the line
+ * draws, rounded down to a tidy ten so a tall cluster still has room.
+ */
+export const CAPTION_BAND = captionBandFor("bottom").top;
 
 /**
  * An .ass subtitle file, which is what gets burned in.
@@ -415,10 +527,12 @@ export function toAss(
     /**
      * Where the pop style's line sits, in frame pixels.
      *
-     * The shorts put it at the reference's height and nothing should move
-     * it there. A video made by the motion-graphics skill is a different
-     * picture with its own text all over the frame, so its captions go
-     * lower, into a band the skill is told to keep clear.
+     * Overrides `position`, for a caller that needs an exact line rather
+     * than one of the two the page offers. Left out, `bottom` is the lowest
+     * the line can go without the phone's own interface covering it, and
+     * `middle` is the centre of the frame. The reference's own height,
+     * `POP.y`, is 113 px below the bottom line and was the default until
+     * posts came back with TikTok's caption and buttons on top of the words.
      */
     y?: number;
   },
@@ -429,10 +543,10 @@ export function toAss(
   const show = (text: string) => escape(options.uppercase ? upper(text) : text);
 
   // ── Pop + highlight ────────────────────────────────────────────────────
-  // Its own style line, its own position, its own grouping: everything here
-  // is pinned to the reference video, so it ignores the caption position
-  // control — the reference always sits at the same place.
+  // Its own style line, its own grouping, and its own two heights: the look
+  // is pinned to the reference video, the height is not. See `popLine`.
   if (options.style === "pop") {
+    const y = options.y ?? popLine(options.position);
     const header = [
       "[Script Info]",
       "ScriptType: v4.00+",
@@ -493,7 +607,7 @@ export function toAss(
             : fit;
         body.push(
           `Dialogue: 0,${timestamp(active.start, false)},${timestamp(active.end, false)},Pop,,0,0,0,,` +
-            `{\\an5\\pos(${FRAME_W / 2},${options.y ?? POP.y})${enter}}${text}`,
+            `{\\an5\\pos(${FRAME_W / 2},${y})${enter}}${text}`,
         );
       });
     }

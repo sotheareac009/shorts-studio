@@ -13,7 +13,20 @@
 
 import { randomUUID } from "node:crypto";
 
-export type JobStatus = "queued" | "running" | "done" | "error";
+export type JobStatus = "queued" | "running" | "done" | "error" | "paused";
+
+/**
+ * Why a job was aborted: because the person wants it back later.
+ *
+ * Carried as the abort *reason* rather than looked up in a table, because the
+ * reason is what the pipeline already has in its hand. Everything downstream
+ * takes a signal; nothing downstream knows a job id, and a cartoon resumed
+ * from the library is running under a job id that is not its own.
+ */
+export const PAUSED = { paused: true } as const;
+
+/** Was this signal stopped for a pause rather than thrown away? */
+export const wasPaused = (signal?: AbortSignal) => signal?.reason === PAUSED;
 
 export interface Job {
   id: string;
@@ -154,9 +167,10 @@ export function create<T>(
   // Queued behind whatever is already rendering.
   running = running.then(async () => {
     if (job.controller.signal.aborted) {
-      job.status = "error";
-      job.error = "Cancelled before it started.";
-      emit(job, "error", { error: job.error });
+      const paused = wasPaused(job.controller.signal);
+      job.status = paused ? "paused" : "error";
+      job.error = paused ? "Paused before it started." : "Cancelled before it started.";
+      emit(job, paused ? "paused" : "error", { error: job.error });
       return;
     }
     job.status = "running";
@@ -173,6 +187,21 @@ export function create<T>(
       job.progress = 1;
       emit(job, "done", job.result);
     } catch (e) {
+      /*
+       * A pause is not a failure.
+       *
+       * It ends up here because stopping the work means throwing out of it,
+       * which is the same mechanism — but "Failed:" in red over an hour of
+       * drawing that is safely on disk is a lie about what just happened, and
+       * the sort of lie that makes somebody start again from scratch.
+       */
+      if (wasPaused(job.controller.signal)) {
+        job.status = "paused";
+        job.error = (e as Error).message;
+        log(job.error);
+        emit(job, "paused", { error: job.error });
+        return;
+      }
       job.status = "error";
       job.error = (e as Error).message;
       log(`Failed: ${job.error}`);
@@ -187,10 +216,18 @@ export function get(id: string): Job | undefined {
   return jobs.get(id);
 }
 
-export function cancel(id: string): boolean {
+/**
+ * Stop a job, either for good or for now.
+ *
+ * The difference is not in what gets stopped — the work is killed the same
+ * way, and everything already on disk survives either way — but in what the
+ * work does on its way out: a pause writes down where it got to and says so,
+ * and the job ends amber rather than red. See `PAUSED`.
+ */
+export function cancel(id: string, how: "cancel" | "pause" = "cancel"): boolean {
   const job = jobs.get(id);
   if (!job || job.status === "done") return false;
-  job.controller.abort();
+  job.controller.abort(how === "pause" ? PAUSED : undefined);
   return true;
 }
 

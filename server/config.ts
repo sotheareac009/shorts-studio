@@ -64,6 +64,22 @@ export const MOTION_DIR = path.join(ROOT, "data", "motion");
 export const EXPLAINER_DIR = path.join(ROOT, "data", "explainers");
 export const WORK_DIR = path.join(ROOT, "data", "work");
 /**
+ * Cartoon shorts: flat characters in a 3D toon world, animated to a voiceover.
+ *
+ * Like explainers, these are made by a skill rather than drawn here, so they
+ * get their own folder rather than sharing one with the engine's own films.
+ */
+export const CARTOON_DIR = path.join(ROOT, "data", "cartoons");
+/**
+ * The render engine the cartoon skill works in.
+ *
+ * The `cartoon-audio-short` plugin documents a `kit/` folder that ships
+ * inside the skill, and the copy installed on this machine does not have one
+ * — only SKILL.md. This is that kit, rebuilt from the MIT source the skill
+ * names as its upstream. See kit/cartoon/README.md.
+ */
+export const CARTOON_KIT = path.join(ROOT, "kit", "cartoon");
+/**
  * Signed-in browser profiles for Facebook and TikTok.
  *
  * Apart from `data/work` on purpose. Work is scratch — every render makes a
@@ -75,6 +91,8 @@ export const WORK_DIR = path.join(ROOT, "data", "work");
  */
 export const ACCOUNT_DIR = path.join(ROOT, "data", "accounts");
 export const PICTURE_DIR = path.join(ROOT, "data", "pictures");
+/** Characters somebody described, as they were drawn the first time. */
+export const CAST_DIR = path.join(ROOT, "data", "cast");
 export const FONT_DIR = path.join(ROOT, "assets", "fonts");
 
 /** A .env read by hand: one file, five keys, no dependency worth adding. */

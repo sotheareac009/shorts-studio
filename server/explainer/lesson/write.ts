@@ -28,7 +28,58 @@ import { askJson } from "../../llm.ts";
  * choosing between fifteen. If a sixth is ever needed it should be because a
  * real lesson could not be taught without it.
  */
-const Board = z.discriminatedUnion("kind", [
+/**
+ * One box in a flow, written either way round.
+ *
+ * The note is optional, so a bare string carries everything a box needs, and
+ * a model asked for "two to four boxes with arrows between them" returns a
+ * list of names about as often as it returns a list of objects. Rejecting
+ * the plain list threw away a whole lesson at the last moment: "what is a
+ * network?" came back with four flow boards written as
+ * `["Device", "Router", "ISP", "Website"]` and the run died on fourteen
+ * validation errors without rendering a frame. The shape the page wants is
+ * the shape it gets either way.
+ */
+const FlowNode = z.preprocess(
+  (node) => (typeof node === "string" ? { name: node } : node),
+  z.object({
+    name: z.string().min(1).max(22),
+    note: z.string().max(28).optional(),
+  }),
+);
+
+/**
+ * Two cells, written as two cells or as one line with a divider in it.
+ *
+ * A table's heading is a pair — "Port" and "Service" — and a model told only
+ * that a board is "a two-column table" writes the heading as "Port | Service"
+ * about as readily as it writes `["Port", "Service"]`. Both say the same
+ * thing, and refusing one of them threw away a whole lesson on
+ * `steps.0.example.board.head: Expected array, received string`.
+ *
+ * Only a clean split counts. One divider, two sides, both with something on
+ * them: "Port | Service" and "Code, meaning" are a pair, "Ports and what
+ * they are for" is one heading that happens to contain the word "and" and is
+ * left alone to fail honestly, because guessing where to cut it would invent
+ * a column the lesson never had.
+ */
+const twoOf = (cell: string): string[] | string => {
+  for (const divider of [" | ", "|", " / ", " vs ", " versus ", ", ", ","]) {
+    const parts = cell.split(divider);
+    if (parts.length === 2 && parts.every((one) => one.trim())) {
+      return parts.map((one) => one.trim());
+    }
+  }
+  return cell;
+};
+
+const pair = (left: number, right: number) =>
+  z.preprocess(
+    (cell) => (typeof cell === "string" ? twoOf(cell) : cell),
+    z.tuple([z.string().max(left), z.string().max(right)]),
+  );
+
+export const Board = z.discriminatedUnion("kind", [
   /** Up to three short lines. The fallback, and the right answer surprisingly often. */
   z.object({
     kind: z.literal("points"),
@@ -49,15 +100,7 @@ const Board = z.discriminatedUnion("kind", [
   /** Two to four boxes with arrows between them, lighting up in order. */
   z.object({
     kind: z.literal("flow"),
-    nodes: z
-      .array(
-        z.object({
-          name: z.string().min(1).max(22),
-          note: z.string().max(28).optional(),
-        }),
-      )
-      .min(2)
-      .max(4),
+    nodes: z.array(FlowNode).min(2).max(4),
   }),
   /** A string broken into monospace tiles: an address, a port, a packet. */
   z.object({
@@ -69,8 +112,8 @@ const Board = z.discriminatedUnion("kind", [
   /** A small table, two columns, rows arriving one at a time. */
   z.object({
     kind: z.literal("rows"),
-    head: z.tuple([z.string().max(22), z.string().max(22)]),
-    rows: z.array(z.tuple([z.string().max(26), z.string().max(30)])).min(2).max(4),
+    head: pair(22, 22),
+    rows: z.array(pair(26, 30)).min(2).max(4),
   }),
 ]);
 
@@ -191,17 +234,34 @@ const SHAPE = `{
   "close": "Next: how the router swaps one for the other"
 }`;
 
+/**
+ * The five boards, each with the fields it is made of.
+ *
+ * The fields are here because leaving them out cost two whole lessons. The
+ * example below shows `tiles` and `compare` as real JSON, and for those two
+ * the model is never wrong; for the other three it was guessing, and it
+ * guessed `nodes: ["Device", "Router"]` on one run and `head: "Port |
+ * Service"` on another. Both guesses are now read anyway — see `FlowNode`
+ * and `pair` — but a model that is told the shape does not have to be
+ * forgiven for it.
+ */
 const BOARDS = [
   `- "points": one to three short lines. Use it when the idea is a statement, not a picture.`,
+  `  {"kind": "points", "points": ["One line", "Another"]}`,
   `- "compare": two named sides with up to three items each. The best board for a definition,`,
   `  a "this versus that", or a before and after.`,
+  `  {"kind": "compare", "left": {"name": "Private", "items": ["Inside"]},`,
+  `                      "right": {"name": "Public", "items": ["Outside"]}}`,
   `- "flow": two to four boxes with arrows drawn between them, lighting up one at a time.`,
   `  Use it for anything that happens in an order: a request, a handshake, a lookup.`,
+  `  {"kind": "flow", "nodes": [{"name": "Phone"}, {"name": "Router", "note": "optional"}]}`,
   `- "tiles": a short string broken into monospace tiles — an address, a port number, a`,
   `  packet's fields, a binary byte. Use it whenever the thing being taught is a piece of`,
   `  notation the learner has to be able to read.`,
+  `  {"kind": "tiles", "label": "optional", "tiles": ["192", "168"], "note": "optional"}`,
   `- "rows": a two-column table of two to four rows. Use it for a small set of pairs:`,
-  `  port and service, code and meaning, layer and job.`,
+  `  port and service, code and meaning, layer and job. The heading is a pair as well.`,
+  `  {"kind": "rows", "head": ["Port", "Service"], "rows": [["80", "HTTP"], ["443", "HTTPS"]]}`,
 ];
 
 /**
