@@ -1,0 +1,4 @@
+pycairo==1.29.2
+uharfbuzz==0.57.0
+numpy==2.4.6
+pillow==13.0.0

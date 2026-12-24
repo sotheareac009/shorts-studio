@@ -18,7 +18,7 @@ import {
 
 const PLATFORMS = ["TikTok", "YouTube Shorts", "Instagram Reels"];
 const LENGTHS = [30, 45, 60];
-const LANGUAGES = ["Khmer", "English", "Thai", "Vietnamese", "French", "Chinese"];
+const LANGUAGES = ["Khmer", "English", "Vietnamese", "French", "Chinese"];
 const TONES = [
   "Curious and punchy",
   "Calm and documentary",

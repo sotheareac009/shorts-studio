@@ -15,7 +15,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { CAST_DIR } from "./config.ts";
+import { CAST_DIR, CUTOUT_CAST_DIR } from "./config.ts";
+import { LookSchema, type Look, type Style } from "./cutoutLook.ts";
 
 export interface CastEntry {
   id: string;
@@ -27,7 +28,13 @@ export interface CastEntry {
 }
 
 const goodId = (id: unknown): id is string => typeof id === "string" && /^[\w-]{1,64}$/.test(id);
-const fileOf = (id: string, kind: "ts" | "json" | "png") => path.join(CAST_DIR, `${id}.${kind}`);
+/**
+ * Somebody drawn for 2D animations. They have a folder of their own, and a
+ * list of choices where the others have code; the rest is the same.
+ */
+export const isFlat = (id: unknown): boolean => typeof id === "string" && id.startsWith("flat-");
+const fileOf = (id: string, kind: "ts" | "json" | "png") =>
+  isFlat(id) ? path.join(CUTOUT_CAST_DIR, `${id}.${kind === "ts" ? "look.json" : kind}`) : path.join(CAST_DIR, `${id}.${kind}`);
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /** The name a drawing had when there was one to a description. */
@@ -57,24 +64,50 @@ export async function readEntry(id: unknown): Promise<CastEntry | null> {
 }
 
 /** Everybody, newest first. */
-export async function castList(): Promise<CastEntry[]> {
-  const files = await readdir(CAST_DIR).catch(() => [] as string[]);
+export async function castList(style: Style = "toon"): Promise<CastEntry[]> {
+  const [dir, end] = style === "cutout" ? [CUTOUT_CAST_DIR, ".look.json"] : [CAST_DIR, ".ts"];
+  const files = await readdir(dir).catch(() => [] as string[]);
   const all = await Promise.all(
-    files.filter((name) => name.endsWith(".ts")).map((name) => readEntry(name.slice(0, -3)).catch(() => null)),
+    files.filter((name) => name.endsWith(end)).map((name) => readEntry(name.slice(0, -end.length)).catch(() => null)),
   );
   return all.filter((one): one is CastEntry => !!one).sort((a, b) => b.created - a.created);
+}
+
+/**
+ * Whether a character is what somebody is looking for: every word typed is
+ * somewhere in the name or the description.
+ *
+ * An English word is matched from its start, so "king" is not in "looking" nor
+ * "male" in "female". Khmer has no spaces between words and pasted Khmer often has invisible
+ * ones, so those are taken out of both sides before they are compared.
+ */
+export function castMatches(one: { name?: string; appearance?: string }, text: string): boolean {
+  const plain = (words: string) => words.normalize("NFC").toLowerCase().replace(/[\u200b-\u200d\ufeff]/g, "");
+  const about = plain(`${one.name ?? ""} ${one.appearance ?? ""}`);
+  return plain(text).split(/\s+/).filter(Boolean).every((word) => {
+    for (let at = about.indexOf(word); at >= 0; at = about.indexOf(word, at + 1))
+      if (!/^[a-z0-9]/.test(word) || !/[a-z0-9]/.test(about[at - 1] ?? "")) return true;
+    return false;
+  });
+}
+
+/** Everybody who matches, the ones found by name ahead of those found by description. */
+export function searchCast<T extends { name?: string; appearance?: string }>(all: T[], text: string): T[] {
+  const named = (one: T) => castMatches({ name: one.name }, text);
+  const found = all.filter((one) => castMatches(one, text));
+  return [...found.filter(named), ...found.filter((one) => !named(one))];
 }
 
 /**
  * Who a film means: the one that was picked, or the latest drawn from the
  * same words. A pick that has since been deleted falls back to the words.
  */
-export async function findCast(look: string, id?: string): Promise<CastEntry | null> {
+export async function findCast(look: string, id?: string, style: Style = "toon"): Promise<CastEntry | null> {
   const picked = await readEntry(id);
   if (picked) return picked;
   if (!look) return null;
-  const match = (await castList()).find((one) => same(one.appearance, look));
-  if (match) return match;
+  const match = (await castList(style)).find((one) => same(one.appearance, look));
+  if (match || style === "cutout") return match ?? null;
   const old = await readEntry(oldId(look));
   if (!old || old.appearance) return null;
   // Drawn before the words were kept, and here are the words.
@@ -89,13 +122,24 @@ export async function noteCast(entry: CastEntry): Promise<CastEntry> {
 export const heroOf = (id: string): string => fileOf(id, "ts");
 export const readHero = (id: string): Promise<string> => readFile(fileOf(id, "ts"), "utf8");
 
+/** The choices somebody in a 2D animation is drawn from, or nothing for anybody else. */
+export async function readLook(id: unknown): Promise<Look | null> {
+  if (!isFlat(id) || !(await readEntry(id))) return null;
+  return LookSchema.parse(JSON.parse(await readFile(fileOf(id as string, "ts"), "utf8")));
+}
+
+export async function addLook(look: Look, about: { name?: string; appearance: string }, image: string): Promise<CastEntry> {
+  return addCast(`${JSON.stringify(look, null, 1)}\n`, about, image, "cutout");
+}
+
 export async function addCast(
   hero: string,
   about: { name?: string; appearance: string },
   image?: string,
+  style: Style = "toon",
 ): Promise<CastEntry> {
-  await mkdir(CAST_DIR, { recursive: true });
-  const id = randomUUID().replace(/-/g, "").slice(0, 16);
+  await mkdir(style === "cutout" ? CUTOUT_CAST_DIR : CAST_DIR, { recursive: true });
+  const id = `${style === "cutout" ? "flat-" : ""}${randomUUID().replace(/-/g, "").slice(0, 16)}`;
   if (image) await saveFrame(id, image);
   const entry = await noteCast({ id, name: (about.name ?? "").trim().slice(0, 80), appearance: about.appearance, created: Date.now() });
   // The drawing last: it is what makes the entry exist.

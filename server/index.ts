@@ -28,18 +28,30 @@ import * as explainers from "./explainer/run.ts";
 import * as cartoons from "./cartoon.ts";
 import { allowanceNow } from "./skill.ts";
 import { usageNow } from "./usage.ts";
+import { pageOf, sameList, sameShort } from "./paging.ts";
+import { framesSoFar, spentSoFar } from "./cartoonCost.ts";
+import * as runs from "./runs.ts";
+import { fillInCosts } from "./shortCost.ts";
 import * as unfinishedCartoons from "./cartoonResume.ts";
 import * as cartoonLists from "./cartoonBatch.ts";
 import * as cartoonPreview from "./cartoonPreview.ts";
-import { castList, removeCast, renameCast } from "./castStore.ts";
+import { canDrawWide, makeWide } from "./cartoonWide.ts";
+import { revoice, voicesNow, type RevoiceAsk, type VoicesNow } from "./cartoonRevoice.ts";
+import { formulaUses } from "./cartoonInUse.ts";
+import { ownList, removeOwn, saveOwn, picturesIn, suggestOwn, withOwn, withSaved, type SuggestAsk } from "./cartoonOwn.ts";
+import { forgetVideo, placeForVideo, thinkOfIdeas, type IdeasAsk } from "./cartoonIdeas.ts";
+import { checkShortIdeas, shortIdeasMade, thinkOfShorts, type ShortIdeasAsk } from "./shortIdeas.ts";
+import { castList, castMatches, removeCast, renameCast, searchCast } from "./castStore.ts";
+import { DEFAULT_CHARACTER } from "./cartoonCast.ts";
+import { styleOf } from "./cutoutLook.ts";
 import * as waitingOnTheLimit from "./cartoonWatch.ts";
 import { narrate, type VoiceRequest } from "./explainer/voice.ts";
 import { retime } from "./explainer/retime.ts";
 import { renderMotion, type MotionRenderRequest } from "./motion/render.ts";
 import * as work from "./work.ts";
 import { type RenderRequest } from "./render.ts";
-import { renderBatch, pickIdeas, type BatchRequest } from "./batch.ts";
-import { renderLanguages, pickLanguages } from "./languages.ts";
+import { pickIdeas, type BatchRequest } from "./batch.ts";
+import { pickLanguages } from "./languages.ts";
 import { retell } from "./retell.ts";
 import { dub, type DubRequest } from "./dub.ts";
 import * as pictures from "./picture.ts";
@@ -128,9 +140,14 @@ function problem(e: unknown): string {
 
 app.get("/api/config", async () => readConfig());
 
-app.get("/api/voices", async (_request, reply) => {
+app.get("/api/voices", async (request, reply) => {
+  const { q } = request.query as { q?: unknown };
   try {
-    return await listVoices();
+    const all = await listVoices();
+    if (typeof q !== "string" || !q.trim()) return all;
+    // By name first, then by group and what the voice is like.
+    const about = all.map((voice) => ({ voice, name: voice.label, appearance: `${voice.group} ${voice.blurb ?? ""}` }));
+    return { items: searchCast(about, q.slice(0, 200)).map(({ voice }) => voice) };
   } catch (e) {
     return reply.code(503).send({ error: problem(e) });
   }
@@ -139,7 +156,7 @@ app.get("/api/voices", async (_request, reply) => {
 app.post("/api/research", async (request) => {
   const body = request.body as { interest?: string; platform?: string; web?: boolean };
   return {
-    workId: work.start(
+    workId: work.start(() =>
       askJson(
         researchPrompt(body.interest ?? "", body.platform ?? "TikTok", !!body.web),
         NicheSchema,
@@ -166,9 +183,24 @@ app.post("/api/script", async (request, reply) => {
     language: body.language?.trim() || "English",
   };
   return {
-    workId: work.start(writeScript(ask)),
+    workId: work.start(() => writeScript(ask)),
   };
 });
+
+/** Ideas to choose a short from. A video to get them from is sent where the cartoons' are. See shortIdeas.ts. */
+app.post("/api/shorts/ideas", async (request, reply) => {
+  let ask: ShortIdeasAsk;
+  try {
+    ask = checkShortIdeas(request.body);
+  } catch (e) {
+    return reply.code(400).send({ error: (e as Error).message });
+  }
+  const config = await readConfig();
+  if (!config.claude.ok) return reply.code(503).send({ error: config.claude.detail });
+  return { workId: work.start(() => thinkOfShorts(ask)) };
+});
+
+app.get("/api/shorts/made", async () => ({ ideas: await shortIdeasMade() }));
 
 /**
  * The same script, said in another language — see retell.ts.
@@ -183,8 +215,9 @@ app.post("/api/retell", async (request, reply) => {
   if (!body?.script?.scenes?.length) return reply.code(400).send({ error: "No script to say again." });
   const to = body.to?.trim();
   if (!to) return reply.code(400).send({ error: "No language to say it in." });
+  const { script } = body;
   return {
-    workId: work.start(retell(body.script, body.from?.trim() || "English", to)),
+    workId: work.start(() => retell(script, body.from?.trim() || "English", to)),
   };
 });
 
@@ -195,6 +228,22 @@ app.get("/api/work/:id", async (request, reply) => {
   if (!found) return reply.code(404).send({ error: "That request is no longer being tracked." });
   if (found.status === "error") return reply.code(502).send({ error: found.error });
   return { status: found.status, result: found.result };
+});
+
+/** Put a slow call down, take it up again, or stop it for good. */
+app.post("/api/work/:id/pause", async (request, reply) => {
+  const found = work.pause((request.params as { id: string }).id);
+  if (!found) return reply.code(404).send({ error: "That request is no longer being tracked." });
+  return { status: found.status };
+});
+app.post("/api/work/:id/resume", async (request, reply) => {
+  const found = work.resume((request.params as { id: string }).id);
+  if (!found) return reply.code(404).send({ error: "That request is no longer being tracked." });
+  return { status: found.status };
+});
+app.delete("/api/work/:id", async (request) => {
+  work.drop((request.params as { id: string }).id);
+  return { ok: true };
 });
 
 /** A couple of seconds of a voice, so one can be chosen by ear. */
@@ -232,7 +281,10 @@ app.post("/api/render", async (request, reply) => {
       });
     }
     try {
-      images = await scenes.resolve(body.images);
+      // Checked here and handed on by name: a path is no use to a note that
+      // outlives this request.
+      await scenes.resolve(body.images);
+      images = body.images;
     } catch (e) {
       return reply.code(400).send({ error: problem(e) });
     }
@@ -249,11 +301,8 @@ app.post("/api/render", async (request, reply) => {
   // and with several it renders the script again per language over the same
   // pictures. See languages.ts.
   const languages = pickLanguages(body.languages, body.language ?? "");
-  const job = queue.create(
-    languages.length > 1 ? `${body.script.title} ×${languages.length}` : body.script.title,
-    (id, log, signal, step, part) =>
-      renderLanguages({ ...body, images, languages }, id, log, signal, step, part),
-  );
+  const { images: _names, ...ask } = body;
+  const job = runs.launch(runs.shortRun({ ...ask, languages }, images));
   return { jobId: job.id, languages: languages.length };
 });
 
@@ -294,11 +343,42 @@ app.post("/api/batch", async (request, reply) => {
     if (why) return reply.code(400).send({ error: why });
   }
   const wanted = ideas.length * ask.languages!.length;
-  const job = queue.create(
-    `${wanted} video${wanted > 1 ? "s" : ""}`,
-    (id, log, signal, step, part) => renderBatch(ask, id, log, signal, step, part),
-  );
+  const job = runs.launch(runs.batchRun(ask, `${wanted} video${wanted > 1 ? "s" : ""}`));
   return { jobId: job.id, ideas: ideas.length, languages: ask.languages!.length };
+});
+
+/* ── Shorts and batches put down part way ──────────────────────────────── */
+
+app.get("/api/runs", async (request) => ({
+  items: await runs.waiting((request.query as { kind?: string }).kind),
+}));
+
+/** Carry on. Answers with what it was, so the page can put it back on screen. */
+app.post("/api/runs/:id/resume", async (request, reply) => {
+  const run = await runs.read((request.params as { id: string }).id);
+  if (!run) return reply.code(404).send({ error: "There is nothing left to carry on with." });
+  if (runs.isActive(run.id)) return reply.code(409).send({ error: "It is already being made." });
+  const config = await readConfig();
+  if (!config.ffmpeg.ok) return reply.code(503).send({ error: config.ffmpeg.detail });
+  if (!config.voice.ok) return reply.code(503).send({ error: config.voice.detail });
+  if (run.request.saveTo?.trim()) {
+    const why = await whyNotUsable(run.request.saveTo);
+    if (why) return reply.code(400).send({ error: why });
+  }
+  // Asked twice at once, the second is told so: nothing waits after this.
+  if (runs.isActive(run.id)) return reply.code(409).send({ error: "It is already being made." });
+  const job = runs.launch(run);
+  return { jobId: job.id, run };
+});
+
+/** Throw the rest away. The videos it finished stay in the library. */
+app.delete("/api/runs/:id", async (request, reply) => {
+  try {
+    await runs.discard((request.params as { id: string }).id);
+    return { ok: true };
+  } catch (e) {
+    return reply.code(400).send({ error: (e as Error).message });
+  }
 });
 
 app.post("/api/dub", async (request, reply) => {
@@ -386,7 +466,24 @@ app.get("/api/jobs/:id/events", async (request, reply) => {
   return reply;
 });
 
-app.get("/api/jobs", async () => library.list());
+/** What a film has taken so far, step by step, for the log of one being made. */
+app.get("/api/spent", async (request) => {
+  const { work } = request.query as { work?: string };
+  const [spent, frames] = await Promise.all([spentSoFar(String(work ?? "")), framesSoFar(String(work ?? ""))]);
+  return { ...(spent ?? { steps: [] }), frames };
+});
+
+/** The page asked for, or everything when none was. */
+const paged = <T,>(all: T[], query: unknown) => pageOf(all, query) ?? { items: all };
+
+app.get("/api/jobs", async (request) => {
+  const all = await library.list();
+  await fillInCosts(VIDEO_DIR, all).catch(() => undefined);
+  const page = pageOf(all, request.query);
+  if (!page) return all;
+  // With its other languages, which may well be on another page.
+  return { ...page, items: page.items.map((item) => ({ ...item, sisters: sameShort(item, all) })) };
+});
 
 /**
  * Where a finished file actually is on disk.
@@ -415,7 +512,7 @@ app.get("/api/videos/:file/path", async (request, reply) => {
  * request at sixty, and because it has to queue behind a render using the
  * same GPU.
  */
-app.get("/api/pictures", async () => ({
+app.get("/api/pictures", async (request) => ({
   sizes: Object.entries(pictures.SIZES).map(([key, s]) => ({
     key,
     label: s.label,
@@ -426,7 +523,7 @@ app.get("/api/pictures", async () => ({
   steps: env.imageSteps,
   // Whether the model is actually installed, not merely configured.
   ready: localReady(),
-  items: await pictures.list(),
+  ...paged(await pictures.list(), request.query),
 }));
 
 app.post("/api/picture", async (request, reply) => {
@@ -617,8 +714,8 @@ app.post("/api/jobs/:id/cancel", async (request) => {
  * The same stop underneath — the work is killed either way and everything
  * already on disk survives either way — but the pipeline writes down where it
  * got to and why, so the page can offer it back instead of reporting an hour
- * of drawing as a failure. Only cartoons make anything of it today; for
- * anything else it behaves as a cancel with a kinder word on it.
+ * of drawing as a failure. Cartoons, shorts and batches do; for anything else
+ * it behaves as a cancel with a kinder word on it.
  */
 app.post("/api/jobs/:id/pause", async (request) => {
   const { id } = request.params as { id: string };
@@ -693,9 +790,9 @@ app.delete("/api/motion/videos/:id", async (request, reply) => {
  * given the brief, a folder and the motion-graphics skills, and writes the
  * animation itself. See server/explainer/run.ts for what it is allowed to do.
  */
-app.get("/api/explainers", async () => ({
+app.get("/api/explainers", async (request) => ({
   styles: Object.entries(explainers.STYLES).map(([key, s]) => ({ key, ...s })),
-  items: await explainers.list(),
+  ...paged(await explainers.list(), request.query),
 }));
 
 app.post("/api/explainer", async (request, reply) => {
@@ -722,7 +819,8 @@ app.post("/api/explainer", async (request, reply) => {
 app.post("/api/explainer/brief", async (request, reply) => {
   const body = request.body as { idea?: string; format?: string };
   if (!body?.idea?.trim()) return reply.code(400).send({ error: "Type the idea first." });
-  return { workId: work.start(explainers.suggest(body.idea, body.format ?? "9:16")) };
+  const { idea } = body;
+  return { workId: work.start(() => explainers.suggest(idea, body.format ?? "9:16")) };
 });
 
 /**
@@ -819,27 +917,146 @@ app.get("/api/allowance", async () => {
     : { used: null, resets: null, at: null };
 });
 
-app.get("/api/cartoons", async () => ({
-  shortest: cartoons.SHORTEST,
-  longest: cartoons.LONGEST,
-  items: await cartoons.list(),
+app.get("/api/cartoons", async (request) => {
+  // The two kinds of film have a page each. Unasked, it is the cartoons.
+  const style = styleOf(request.query as { style?: string });
+  const all = (await cartoons.list()).filter((one) => styleOf(one) === style);
+  const { with: open } = request.query as { with?: string };
+  return {
+    shortest: cartoons.SHORTEST,
+    longest: cartoons.longestFor({ style }),
+    ...paged(all, request.query),
+    // Two things the page needs from the whole library, not the ten on show:
+    // what the newest measured film cost, and the rest of the open one's list.
+    lastSpent: all.find((one) => one.spent?.percent !== undefined && !one.spent.spannedReset)?.spent,
+    sameList: open ? sameList(open, all) : undefined,
+  };
+});
+
+app.get("/api/cartoons/made", async (request) => ({
+  ideas: await cartoons.ideasMade(styleOf(request.query as { style?: string })),
 }));
 
 /** The script on its own, so it can be read and edited before anything is spoken. */
 app.post("/api/cartoon/script", async (request, reply) => {
-  const body = request.body as cartoons.CartoonRequest;
-  if (!body?.idea?.trim()) return reply.code(400).send({ error: "Say what the cartoon is about." });
+  const sent = request.body as cartoons.CartoonRequest;
+  if (!sent?.idea?.trim()) return reply.code(400).send({ error: "Say what the cartoon is about." });
   const config = await readConfig();
   if (!config.claude.ok) return reply.code(503).send({ error: config.claude.detail });
-  return { workId: work.start(cartoons.writeScript(body)) };
+  let body: cartoons.CartoonRequest;
+  try {
+    body = await withSaved(withOwn(sent));
+  } catch (e) {
+    return reply.code(400).send({ error: (e as Error).message });
+  }
+  return { workId: work.start(() => cartoons.writeScript(body)) };
+});
+
+/** A video to get ideas from. It is only looked at once ideas are asked for. */
+app.post("/api/cartoon/ideas/video", async (request, reply) => {
+  const upload = await request.file();
+  if (!upload) return reply.code(400).send({ error: "No video was sent." });
+  const { id, file } = await placeForVideo();
+  try {
+    await streamTo(upload.file, createWriteStream(file));
+  } catch (e) {
+    await forgetVideo(id);
+    return reply.code(400).send({ error: problem(e) });
+  }
+  if (upload.file.truncated) {
+    await forgetVideo(id);
+    return reply.code(413).send({ error: "That video is larger than 600 MB." });
+  }
+  return { video: id };
+});
+
+/** Ideas to choose from, within the chosen formula. See cartoonIdeas.ts. */
+app.post("/api/cartoon/ideas", async (request, reply) => {
+  const sent = (request.body ?? {}) as IdeasAsk;
+  const config = await readConfig();
+  if (!config.claude.ok) return reply.code(503).send({ error: config.claude.detail });
+  let body: IdeasAsk;
+  try {
+    body = await withSaved(withOwn(sent));
+  } catch (e) {
+    return reply.code(400).send({ error: (e as Error).message });
+  }
+  return { workId: work.start(() => thinkOfIdeas(body)) };
+});
+
+/** The story formulas somebody wrote. */
+app.get("/api/formulas", async () => ({ items: await ownList() }));
+
+/** A new one, or with an id the changes to one. */
+app.post("/api/formulas", async (request, reply) => {
+  try {
+    return await saveOwn(request.body);
+  } catch (e) {
+    return reply.code(400).send({ error: (e as Error).message });
+  }
+});
+
+/** One written from an idea, to fill the form with. Nothing is saved. */
+app.post("/api/formulas/suggest", { bodyLimit: 12 << 20 }, async (request, reply) => {
+  const body = request.body as SuggestAsk;
+  try {
+    const pictures = picturesIn(body ?? {});
+    if (typeof body?.idea !== "string" || (!body.idea.trim() && !pictures.length))
+      return reply.code(400).send({ error: "Say what kind of story you want, or add a picture." });
+  } catch (e) {
+    return reply.code(400).send({ error: (e as Error).message });
+  }
+  const config = await readConfig();
+  if (!config.claude.ok) return reply.code(503).send({ error: config.claude.detail });
+  // Without the voices the page picks them itself.
+  const voices = await listVoices().catch(() => []);
+  return { workId: work.start(() => suggestOwn(body, voices)) };
+});
+
+/**
+ * The formulas of the cartoons asked for since the engine started. One that is
+ * only being spoken has no note yet for `formulaUses` to find.
+ */
+const askedWith = new Map<string, string[]>();
+const beingMade = (formula: string) =>
+  [...askedWith].flatMap(([job, formulas]) => {
+    const one = formulas.includes(formula) ? queue.get(job) : undefined;
+    return one && (one.status === "queued" || one.status === "running") ? [one.title] : [];
+  });
+
+/** Not while a cartoon that is not finished was asked for with it. */
+app.delete("/api/formulas/:id", async (request, reply) => {
+  const { id } = request.params as { id: string };
+  const uses = [...new Set([...beingMade(id), ...(await formulaUses(id))])];
+  if (uses.length)
+    return reply.code(409).send({
+      error: `A cartoon that is not finished uses this formula: ${uses.slice(0, 3).map((one) => `“${one}”`).join(", ")}${uses.length > 3 ? ` and ${uses.length - 3} more` : ""}. Finish it or throw it away first.`,
+    });
+  try {
+    await removeOwn(id);
+    return { ok: true };
+  } catch (e) {
+    return reply.code(404).send({ error: (e as Error).message });
+  }
 });
 
 /** Every character that has been drawn, to choose from. The usual man is not in it. */
-app.get("/api/cast", async () => ({ items: await castList() }));
+app.get("/api/cast", async (request) => {
+  const { q } = request.query as { q?: unknown };
+  const all = await castList(styleOf(request.query as { style?: string }));
+  if (typeof q !== "string" || !q.trim()) return { items: all };
+  const text = q.slice(0, 200);
+  // The usual man is not in the list, so whether he was meant is said apart.
+  return {
+    items: searchCast(all, text),
+    usual: castMatches({ name: DEFAULT_CHARACTER, appearance: "The usual look" }, text),
+  };
+});
 
 app.get("/api/cast/:id/image", async (request, reply) => {
   const { id } = request.params as { id: string };
-  const frame = id === "usual" ? await cartoonPreview.usualFrame() : await cartoonPreview.castFrame(id).catch(() => null);
+  const usual = styleOf(request.query as { style?: string }) === "cutout" ? cartoonPreview.usualFlatFrame : cartoonPreview.usualFrame;
+  const frame = id === "usual" ? await usual() : await cartoonPreview.castFrame(id).catch(() => null);
   if (!frame) return reply.code(404).send({ error: "There is no picture of that character." });
   return reply.type("image/png").header("cache-control", "no-cache").send(frame);
 });
@@ -865,13 +1082,18 @@ app.delete("/api/cast/:id", async (request, reply) => {
 });
 
 /** One frame of the main character, to look at before making a film with them. */
-app.post("/api/cartoon/character", async (request, reply) => {
+app.post("/api/cartoon/character", { bodyLimit: 12 << 20 }, async (request, reply) => {
   const body = (request.body ?? {}) as cartoonPreview.PreviewRequest;
+  try {
+    cartoonPreview.pictureIn(body);
+  } catch (e) {
+    return reply.code(400).send({ error: (e as Error).message });
+  }
   if (await cartoonPreview.needsDesign(body)) {
     const config = await readConfig();
     if (!config.claude.ok) return reply.code(503).send({ error: config.claude.detail });
   }
-  return { workId: work.start(cartoonPreview.previewCharacter(body)) };
+  return { workId: work.start(() => cartoonPreview.previewCharacter(body)) };
 });
 
 app.post("/api/cartoon", async (request, reply) => {
@@ -891,8 +1113,15 @@ app.post("/api/cartoon", async (request, reply) => {
     const why = await whyNotUsable(body.saveTo);
     if (why) return reply.code(400).send({ error: why });
   }
+  let whole: cartoons.CartoonRequest;
+  try {
+    whole = withOwn(body);
+  } catch (e) {
+    return reply.code(400).send({ error: (e as Error).message });
+  }
   const label = (body.title ?? body.idea ?? "cartoon").trim().slice(0, 70);
-  const job = queue.create(label, (id, log, signal) => cartoons.runCartoon(body, id, log, signal));
+  const job = queue.create(label, (id, log, signal) => cartoons.runCartoon(whole, id, log, signal));
+  if (whole.formula === "own" && whole.own) askedWith.set(job.id, [whole.own.id]);
   return { jobId: job.id };
 });
 
@@ -908,7 +1137,14 @@ app.post("/api/cartoons/batch", async (request, reply) => {
   const body = request.body as cartoonLists.CartoonBatchRequest;
   // Its own picker, not the shorts one: a cartoon's idea may arrive with the
   // script that was written and edited for it already attached.
-  const ideas = cartoonLists.pickCartoonIdeas(body?.ideas);
+  let ideas: cartoonLists.CartoonIdea[];
+  let whole: cartoonLists.CartoonBatchRequest;
+  try {
+    ideas = cartoonLists.pickCartoonIdeas(body?.ideas);
+    whole = withOwn(body);
+  } catch (e) {
+    return reply.code(400).send({ error: (e as Error).message });
+  }
   if (!ideas.length) return reply.code(400).send({ error: "Say what the cartoons are about, one idea a line." });
   if (!body?.voice?.key) return reply.code(400).send({ error: "Pick a voice first." });
   const config = await readConfig();
@@ -922,8 +1158,9 @@ app.post("/api/cartoons/batch", async (request, reply) => {
     if (why) return reply.code(400).send({ error: why });
   }
   const job = queue.create(`${ideas.length} cartoons`, (id, log, signal, step, part) =>
-    cartoonLists.runCartoonBatch({ ...body, ideas }, id, log, signal, step, part),
+    cartoonLists.runCartoonBatch({ ...whole, ideas }, id, log, signal, step, part),
   );
+  askedWith.set(job.id, ideas.flatMap((one) => (one.formula ? one : whole).own?.id ?? []));
   return { jobId: job.id };
 });
 
@@ -961,9 +1198,12 @@ app.delete("/api/cartoons/batch/:id", async (request, reply) => {
  * it on. Each says how much of the drawing survived, because that is what
  * decides whether carrying on is worth it.
  */
-app.get("/api/cartoons/unfinished", async () => {
-  const items = await unfinishedCartoons.unfinished();
-  const lists = await cartoonLists.openBatches();
+app.get("/api/cartoons/unfinished", async (request) => {
+  const style = styleOf(request.query as { style?: string });
+  const items = (await unfinishedCartoons.unfinished()).filter(
+    (one) => styleOf(one.request) === style && (!cartoons.beingMade(one.id) || waitingOnTheLimit.started(one.id)),
+  );
+  const lists = (await cartoonLists.openBatches()).filter((one) => styleOf(one.settings) === style);
   /*
    * When each one will be picked up by itself.
    *
@@ -1020,10 +1260,55 @@ app.post("/api/cartoon/:id/resume", async (request, reply) => {
   // The voice engine is only needed for a language that has not been spoken
   // yet; the drawn one never speaks again. Checked anyway when one is left.
   const left = saved.extras.filter((name) => !saved.done.includes(name));
-  if (left.length && !config.voice.ok) return reply.code(503).send({ error: config.voice.detail });
+  if ((left.length || saved.voiced === false) && !config.voice.ok) return reply.code(503).send({ error: config.voice.detail });
   const job = queue.create(saved.title, (_id, log, signal) =>
     cartoons.resumeCartoon(id, log, signal),
   );
+  return { jobId: job.id };
+});
+
+/** A finished film again in 16:9, from the world it was drawn in. Claude is not asked for anything. */
+app.post("/api/cartoon/:id/wide", async (request, reply) => {
+  const { id } = request.params as { id: string };
+  const film = (await cartoons.list()).find((one) => one.id === id);
+  if (!film) return reply.code(404).send({ error: "There is no such cartoon in the library." });
+  if (!canDrawWide(id)) {
+    return reply.code(409).send({ error: "The world this cartoon was drawn from is not on this computer any more, so it cannot be drawn again in 16:9." });
+  }
+  const config = await readConfig();
+  if (!config.ffmpeg.ok) return reply.code(503).send({ error: config.ffmpeg.detail });
+  const job = queue.create(`${film.title} (16:9)`.slice(0, 90), (_id, log, signal) => makeWide(id, log, signal));
+  return { jobId: job.id };
+});
+
+/** Who speaks in a finished film, for choosing somebody else. */
+app.get("/api/cartoon/:id/voice", async (request, reply) => {
+  try {
+    return await voicesNow((request.params as { id: string }).id);
+  } catch (e) {
+    return reply.code(404).send({ error: (e as Error).message });
+  }
+});
+
+/** A finished film with another voice, over the pictures it has. Claude is not asked for anything. */
+app.post("/api/cartoon/:id/voice", async (request, reply) => {
+  const { id } = request.params as { id: string };
+  const body = (request.body ?? {}) as RevoiceAsk;
+  if (typeof body.voice?.key !== "string" || !body.voice.key) return reply.code(400).send({ error: "Pick a voice first." });
+  if (cartoons.beingMade(id)) return reply.code(409).send({ error: "This film is still being worked on. Change its voice when that is done." });
+  let now: VoicesNow;
+  try {
+    now = await voicesNow(id);
+  } catch (e) {
+    return reply.code(409).send({ error: (e as Error).message });
+  }
+  if (body.versions?.some((one) => !now.versions.some((other) => other.id === one)))
+    return reply.code(400).send({ error: "One of those is not a version of this film." });
+  const config = await readConfig();
+  if (!config.voice.ok) return reply.code(503).send({ error: config.voice.detail });
+  if (!config.ffmpeg.ok) return reply.code(503).send({ error: config.ffmpeg.detail });
+  const film = (await cartoons.list()).find((one) => one.id === id);
+  const job = queue.create(`${film?.title ?? "cartoon"} (new voice)`.slice(0, 90), (_id, log, signal) => revoice(id, body, log, signal));
   return { jobId: job.id };
 });
 

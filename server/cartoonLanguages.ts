@@ -34,13 +34,17 @@ import { existsSync } from "node:fs";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { z } from "zod";
+import { drawFrames, makeSound, planFile, tidyUp, translateSigns } from "./cutout.ts";
 import { CARTOON_DIR, CARTOON_KIT } from "./config.ts";
 import type { CaptionPosition } from "./captions.ts";
+import type { Shape } from "./cartoonShape.ts";
 import { duration } from "./ffmpeg.ts";
 import { askJson } from "./llm.ts";
 import { isKhmer, speakingRate } from "./prompts.ts";
 import { nameIn } from "./cartoonCast.ts";
 import { budgetFor, lineSeconds } from "./retell.ts";
+import { plainOf } from "./cartoonHeard.ts";
+import { scriptOf, castOf, tagFor, USUAL_PEOPLE, type People, type Role, type RoleVoices, type Mood, type SaidLine } from "./cartoonRoles.ts";
 import type { Log } from "./skill.ts";
 import {
   FPS,
@@ -158,10 +162,20 @@ export function stretchOf(was: Span[], now: Span[]): number[] {
   });
 }
 
+/** Who says a line, for the translator: "the village chief", or a name as it was given. */
+const saidBy = (who: Role, people: People): string =>
+  who === "main"
+    ? "the main character"
+    : people === USUAL_PEOPLE
+      ? `the ${tagFor(who, "", "English").toLowerCase()}`
+      : tagFor(who, "", "English", people);
+
 /** A line of the drawn film: what was said, and how long its shot runs. */
 export interface DrawnLine {
   text: string;
   seconds: number;
+  /** Which character says it, if one does. */
+  who?: Role;
 }
 
 const Translated = z.object({
@@ -200,6 +214,7 @@ export function translatePrompt(
    * damage as redrawing his face.
    */
   character?: string,
+  people: People = USUAL_PEOPLE,
 ): string {
   const { counts } = speakingRate(to);
   // Short enough to sit inside the brackets on every line; the aside about
@@ -227,7 +242,9 @@ export function translatePrompt(
       ? [
           ``,
           `The character the film is about is called ${nameIn(character, from)} in ${from}. In ${to} the name`,
-          `is ${nameIn(character, to)} — use exactly that, every time, and do not translate, shorten or`,
+          !isKhmer(to) && /[\u1780-\u17ff]/.test(nameIn(character, to))
+            ? `has no spelling yet: write it the way it sounds, in the letters ${to} is written in, spelled the same every time. No Khmer letters anywhere. Do not translate, shorten or`
+            : `is ${nameIn(character, to)} — use exactly that, every time, and do not translate, shorten or`,
           `explain it. It is the same character in every film on this channel, and the audience knows`,
           `them by that name. Keep whichever pronoun the original uses.`,
         ]
@@ -243,10 +260,13 @@ export function translatePrompt(
         ]
       : []),
     ``,
+    ...(lines.some((line) => line.who)
+      ? [`A line marked "said by" is that person talking, not the narrator. Keep it as their own spoken words.`, ``]
+      : []),
     `The lines:`,
     ...lines.map(
       (line, i) =>
-        `${i + 1}. [${line.seconds.toFixed(1)}s, about ${budgetFor(line.seconds, to)} ${unit}] ${line.text}`,
+        `${i + 1}. [${line.seconds.toFixed(1)}s, about ${budgetFor(line.seconds, to)} ${unit}${line.who ? `, said by ${saidBy(line.who, people)}` : ""}] ${line.text}`,
     ),
     ``,
     title
@@ -264,11 +284,12 @@ export async function translateLines(
   log: Log = () => {},
   title?: string,
   character?: string,
+  people: People = USUAL_PEOPLE,
 ): Promise<{ title?: string; lines: string[] }> {
   log(`Translating ${lines.length} lines into ${to}…`);
   const drawn = lines.reduce((sum, line) => sum + line.seconds, 0);
   const got = await askJson(
-    translatePrompt(lines, from, to, title, character),
+    translatePrompt(lines, from, to, title, character, people),
     /*
      * Both rules are checked in the schema rather than after it, so askJson's
      * own retry does the arguing: the model is handed its own answer and the
@@ -331,7 +352,7 @@ export async function findFrames(work: string): Promise<{ dir: string; count: nu
    */
   let best = { dir: "", count: 0 };
   for (const name of await readdir(work).catch(() => [])) {
-    if (name === "takes" || name === "node_modules" || name === "out" || name === "lang") continue;
+    if (name === "takes" || name === "node_modules" || name === "out" || name === "lang" || name === "wide") continue;
     const dir = path.join(work, name);
     const found = await look(dir);
     if (found > best.count) best = { dir, count: found };
@@ -385,7 +406,7 @@ async function run(
 
 /** A python with numpy and scipy in it, for the kit's sound tools. */
 let python = "";
-async function pickPython(): Promise<string> {
+export async function pickPython(): Promise<string> {
   if (python) return python;
   const tries = [process.env.CARTOON_PYTHON, "python3", process.env.VOICE_PYTHON, "python"].filter(
     Boolean,
@@ -421,6 +442,12 @@ export interface AnotherLanguage {
   language: string;
   title: string;
   voice: CartoonVoice;
+  /** The characters' own voices, in a film where they talk. */
+  voices?: RoleVoices;
+  /** Who they are, when they are not the usual ones. */
+  people?: People;
+  /** The script names nobody in brackets, so neither does this one. */
+  plain?: boolean;
   /** The id this version gets on disk. */
   id: string;
   /** The channel's standing character, so his name survives the translation. */
@@ -439,8 +466,23 @@ export interface AnotherLanguage {
    * composed around that strip and this language is that same picture.
    */
   captionsAt?: CaptionPosition;
+  /** The shape the drawn frames are, which is what the words are laid out on. */
+  shape?: Shape;
+  /** A 2D animation: drawn again from its plan, to this voice and with its own words, rather than cut from frames. */
+  redraw?: boolean;
+  /** The words it has already, for another voice and not another language: nothing is translated. */
+  again?: { lines: string[]; /** Its folder, kept so that lines already spoken are not spoken twice. */ into: string; signs: boolean };
   /** Mix levels for the kit's mixer to read. See `mixSetting` in cartoon.ts. */
   setting?: Record<string, string>;
+}
+
+/**
+ * Where a version was cut: a folder of its own for another language, or for
+ * the drawn film once its voice was changed. Otherwise the film's own.
+ */
+export function cutOf(work: string, set: string, id: string): string {
+  const own = path.join(work, "lang", id);
+  return id !== set || existsSync(path.join(own, "work", "phrases.json")) ? own : work;
 }
 
 export interface MadeAgain {
@@ -478,23 +520,29 @@ export async function makeInLanguage(
   signal?: AbortSignal,
 ): Promise<MadeAgain> {
   const { work, language } = ask;
-  const here = path.join(work, "lang", ask.id);
-  await rm(here, { recursive: true, force: true });
+  const here = ask.again?.into ?? path.join(work, "lang", ask.id);
+  if (!ask.again) await rm(here, { recursive: true, force: true });
   await mkdir(here, { recursive: true });
 
   // 1. the words, and the title they go under
-  const told = await translateLines(
-    ask.was.map((line) => ({ text: line.text, seconds: line.end - line.start })),
+  const told: { title?: string; lines: string[] } = ask.again ? { lines: ask.again.lines } : await translateLines(
+    ask.was.map((line) => ({ text: line.text, seconds: line.end - line.start, who: line.who as Role | undefined })),
     ask.spokenIn,
     language,
     log,
     ask.title,
     ask.character,
+    ask.people,
   );
   const lines = told.lines;
   const title = told.title || ask.title;
   if (told.title) log(`  "${title}"`);
-  const script = lines.join(" ");
+  // Line for line the same film, so each line is still the same person's.
+  const by = lines.map((text, i): SaidLine => ({
+    text, who: ask.was[i]?.who as Role | undefined, mood: ask.was[i]?.mood as Mood | undefined,
+    ...(ask.was[i]?.cut ? { cut: true as const } : {}), ...(ask.was[i]?.beat ? { beat: true as const } : {}),
+  }));
+  const script = ask.plain ? plainOf(by) : scriptOf(by, ask.character ?? "", language, ask.people);
   await writeFile(path.join(here, "script.txt"), script + "\n");
 
   // 2. the voice, spoken and measured exactly as the first one was
@@ -502,17 +550,32 @@ export async function makeInLanguage(
   // The drawn length of each shot goes with the lines, so a translation that
   // comes out short holds its shot instead of hurrying it.
   const said = await speakLines(
-    lines, ask.voice, `cartoon-${ask.id}`, here, log, signal,
-    ask.was.map((line) => line.end - line.start),
+    // The engine holds a film to the voice of its first line, so another voice is another film to it.
+    lines, ask.voice, ask.again ? `cartoon-${ask.id}-${ask.voice.key}` : `cartoon-${ask.id}`, here, log, signal,
+    ask.redraw ? undefined : ask.was.map((line) => line.end - line.start),
+    castOf(by, ask.voice, ask.voices),
+    // Frames drawn before films had an ending have nothing to show for one.
+    ask.redraw || ask.sourceFrames - ask.was[ask.was.length - 1].f1 > FPS,
   );
   const targetFrames = await writePhrases(here, said);
+  const cues = await writeCaptions(here, said, { position: ask.captionsAt ?? "bottom", shape: ask.shape, language, words: ask.captions === true });
   if (ask.captions) {
-    const cues = await writeCaptions(here, said, { position: ask.captionsAt ?? "bottom" });
     log(`  ${cues} caption cues in ${language}, timed to this voice.`);
   }
 
   // 3. the picture, re-cut
   if (signal?.aborted) throw new Error("Cancelled.");
+  if (ask.redraw) {
+    const plan = planFile(work);
+    const timing = path.join(here, "work", "phrases.json");
+    const words = ask.again ? (ask.again.signs ? path.join(here, "work", "words.json") : undefined) : await translateSigns(work, here, ask.spokenIn, language, said.phrases, log);
+    await drawFrames({
+      plan, timing, into: path.join(here, "frames"), shape: ask.shape ?? "tall", captions: ask.captions ? ask.captionsAt ?? "bottom" : "off",
+      voice: said.file, words, log, signal,
+    });
+    await makeSound({ plan, timing, voice: said.file, into: here, python: await pickPython(), setting: ask.setting ?? {}, log, signal });
+    return encoded(1, 1);
+  }
   const frames = await findFrames(work);
   const stretch = stretchOf(ask.was, said.phrases);
   const most = Math.max(...stretch);
@@ -559,39 +622,44 @@ export async function makeInLanguage(
     path.join(here, "music.wav"), path.join(here, "sfx.wav"), "-o", path.join(here, "mix.wav")],
     here, "the mix", log, ask.setting);
 
+  return encoded(most, least);
+
   // 5. the film
-  if (signal?.aborted) throw new Error("Cancelled.");
-  log("Encoding…");
-  // The kit's own `finish.sh`, like the mixer above and for the same reason:
-  // a film whose project was set up months ago has a copy of the tools from
-  // months ago, and this one burns the captions in as it encodes.
-  await run("bash", [path.join(CARTOON_KIT, "tools", "finish.sh"), title, "frames", "mix.wav"],
-    here, "the encode", log, ask.setting);
+  async function encoded(most: number, least: number): Promise<MadeAgain> {
+    if (signal?.aborted) throw new Error("Cancelled.");
+    log("Encoding…");
+    // The kit's own `finish.sh`, like the mixer above and for the same reason:
+    // a film whose project was set up months ago has a copy of the tools from
+    // months ago, and this one burns the captions in as it encodes.
+    await run("bash", [path.join(CARTOON_KIT, "tools", "finish.sh"), title, "frames", "mix.wav"],
+      here, "the encode", log, ask.setting);
 
-  const outDir = path.join(here, "out");
-  const made = (await readdir(outDir).catch(() => [])).find((n) => n.endsWith(".mp4"));
-  if (!made) throw new Error("The encode finished without producing a film.");
+    const outDir = path.join(here, "out");
+    const made = (await readdir(outDir).catch(() => [])).find((n) => n.endsWith(".mp4"));
+    if (!made) throw new Error("The encode finished without producing a film.");
 
-  const file = `${ask.id}.mp4`;
-  const voiceName = `${ask.id}-voice.wav`;
-  await mkdir(CARTOON_DIR, { recursive: true });
-  await rename(path.join(outDir, made), path.join(CARTOON_DIR, file));
-  await rename(said.file, path.join(CARTOON_DIR, voiceName)).catch(() => {});
+    const file = `${ask.id}.mp4`;
+    const voiceName = `${ask.id}-voice.wav`;
+    await mkdir(CARTOON_DIR, { recursive: true });
+    await rename(path.join(outDir, made), path.join(CARTOON_DIR, file));
+    await rename(said.file, path.join(CARTOON_DIR, voiceName)).catch(() => {});
 
-  const full = path.join(CARTOON_DIR, file);
-  const { size } = await stat(full);
-  const seconds = await duration(full).catch(() => said.seconds);
-  log(`Done: ${file} — ${seconds.toFixed(1)}s`);
+    const full = path.join(CARTOON_DIR, file);
+    const { size } = await stat(full);
+    const seconds = await duration(full).catch(() => said.seconds);
+    log(`Done: ${file} — ${seconds.toFixed(1)}s`);
+    if (ask.redraw) await tidyUp(here);
 
-  return {
-    file,
-    title,
-    voice: existsSync(path.join(CARTOON_DIR, voiceName)) ? voiceName : undefined,
-    seconds,
-    bytes: size,
-    script,
-    stretch: { most, least },
-  };
+    return {
+      file,
+      title,
+      voice: existsSync(path.join(CARTOON_DIR, voiceName)) ? voiceName : undefined,
+      seconds,
+      bytes: size,
+      script,
+      stretch: { most, least },
+    };
+  }
 }
 
 /** Frames a second, re-exported so a caller needs one import for the pair. */

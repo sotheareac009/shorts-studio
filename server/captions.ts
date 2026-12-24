@@ -13,6 +13,7 @@
  */
 
 import { FRAME_H, FRAME_W } from "./images.ts";
+import { SIZE, type Shape } from "./cartoonShape.ts";
 
 export type CaptionStyle = "pop" | "minimal" | "boxed";
 export type CaptionPosition = "middle" | "bottom";
@@ -482,9 +483,21 @@ export const POP_MIDDLE_Y = FRAME_H / 2 + POP.inkAbove;
  * it stopped being defensible once the page offered a Middle/Bottom switch
  * that silently did nothing for the style it ships with.
  */
-export function popLine(position: CaptionPosition | undefined): number {
+export function popLine(position: CaptionPosition | undefined, shape: Shape = "tall"): number {
+  if (shape === "wide") {
+    // No phone interface over a wide video, only a player's own bar along the
+    // very bottom, so the words sit lower than they do on a tall one.
+    const ink = position === "middle" ? SIZE.wide.h / 2 : 960;
+    return Math.round(ink + POP.inkAbove * WIDE_TYPE);
+  }
   return position === "middle" ? POP_MIDDLE_Y : POP_SAFE_Y;
 }
+
+/**
+ * How much smaller the type is on a wide picture. The frame is little more
+ * than half as tall, and at full size one line would take a tenth of it.
+ */
+const WIDE_TYPE = 0.8;
 
 /**
  * The strip a picture must keep clear for the captions, at a position.
@@ -493,7 +506,15 @@ export function popLine(position: CaptionPosition | undefined): number {
  * has room. A brief is given these numbers; nothing anywhere repeats the
  * arithmetic.
  */
-export function captionBandFor(position: CaptionPosition): { top: number; bottom: number } {
+export function captionBandFor(position: CaptionPosition, shape: Shape = "tall"): { top: number; bottom: number } {
+  if (shape === "wide") {
+    const centre = popLine(position, shape) - POP.inkAbove * WIDE_TYPE;
+    const half = (POP.inkHeight / 2 + POP.outline) * WIDE_TYPE;
+    return {
+      top: Math.floor((centre - half) / 10) * 10,
+      bottom: Math.ceil((centre + half + POP.shadow * WIDE_TYPE) / 10) * 10,
+    };
+  }
   const ink = popInk(popLine(position));
   return { top: Math.floor(ink.top / 10) * 10, bottom: Math.ceil(ink.bottom / 10) * 10 };
 }
@@ -535,6 +556,8 @@ export function toAss(
      * posts came back with TikTok's caption and buttons on top of the words.
      */
     y?: number;
+    /** The picture they are burned into. Only the pop style knows wide. */
+    shape?: Shape;
   },
 ): string {
   // The reference's own colours stand in whenever the interface sends none.
@@ -546,12 +569,15 @@ export function toAss(
   // Its own style line, its own grouping, and its own two heights: the look
   // is pinned to the reference video, the height is not. See `popLine`.
   if (options.style === "pop") {
-    const y = options.y ?? popLine(options.position);
+    const y = options.y ?? popLine(options.position, options.shape);
+    const frame = SIZE[options.shape ?? "tall"];
+    const type = options.shape === "wide" ? WIDE_TYPE : 1;
+    const sized = (n: number) => Number((n * type).toFixed(2));
     const header = [
       "[Script Info]",
       "ScriptType: v4.00+",
-      `PlayResX: ${FRAME_W}`,
-      `PlayResY: ${FRAME_H}`,
+      `PlayResX: ${frame.w}`,
+      `PlayResY: ${frame.h}`,
       // 2: never wrap. A group is built to fit on one line by construction,
       // and the reference never shows two.
       "WrapStyle: 2",
@@ -562,8 +588,8 @@ export function toAss(
       "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour," +
         " BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle," +
         " BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-      `Style: Pop,${POP.font},${POP.size},${plain},${highlight},${POP.outlineColour},` +
-        `${POP.back},0,0,0,0,${POP.scaleX},100,0,0,1,${POP.outline},${POP.shadow},5,40,40,0,0`,
+      `Style: Pop,${POP.font},${sized(POP.size)},${plain},${highlight},${POP.outlineColour},` +
+        `${POP.back},0,0,0,0,${POP.scaleX},100,0,0,1,${sized(POP.outline)},${sized(POP.shadow)},5,40,40,0,0`,
       "",
       "[Events]",
       "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
@@ -607,7 +633,7 @@ export function toAss(
             : fit;
         body.push(
           `Dialogue: 0,${timestamp(active.start, false)},${timestamp(active.end, false)},Pop,,0,0,0,,` +
-            `{\\an5\\pos(${FRAME_W / 2},${y})${enter}}${text}`,
+            `{\\an5\\pos(${frame.w / 2},${y})${enter}}${text}`,
         );
       });
     }

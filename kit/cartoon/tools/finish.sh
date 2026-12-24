@@ -59,10 +59,17 @@ esac
 gain=$(awk -v l="$lufs" 'BEGIN { printf "%.2f", -14.0 - l }')
 echo "  integrated ${lufs} LUFS, applying ${gain} dB"
 
+# The sound goes with the picture when the film has an ending. The engine says from when, and for how long.
+fade=""
+if [ -s work/fade.txt ]; then
+  read -r from long < work/fade.txt
+  case "$from$long" in *[!0-9.]*) ;; *) fade=",afade=t=out:st=$from:d=$long" ;; esac
+fi
+
 echo "encoding"
 "$FFMPEG" -v error -y -framerate "$fps" -pattern_type glob -i "$frames/f*.jpg" -i "$mix" \
   ${vfargs[@]+"${vfargs[@]}"} \
-  -af "volume=${gain}dB,alimiter=limit=0.891:level=disabled" \
+  -af "volume=${gain}dB,alimiter=limit=0.891:level=disabled$fade" \
   -c:v libx264 -preset slow -crf 17 -pix_fmt yuv420p -profile:v high -level 4.2 \
   -c:a aac -b:a 192k -ar 48000 -ac 2 \
   -movflags +faststart -shortest \
@@ -77,7 +84,8 @@ secs=$("$FFPROBE" -v error -show_entries format=duration -of csv=p=0 "$film")
 echo "  $film  ${secs}s  $(du -h "$film" | cut -f1)"
 
 echo "checking for frozen and black frames"
-froze=$("$FFMPEG" -v info -i "$film" -vf "freezedetect=n=-55dB:d=0.4" -map 0:v -f null - 2>&1 | grep -c "freeze_start" || true)
+# Not the closing card, which is meant to be plain.
+froze=$("$FFMPEG" -v info ${fade:+-t "$from"} -i "$film" -vf "freezedetect=n=-55dB:d=0.4" -map 0:v -f null - 2>&1 | grep -c "freeze_start" || true)
 black=$("$FFMPEG" -v info -i "$film" -vf "blackdetect=d=0.05:pix_th=0.05" -map 0:v -f null - 2>&1 | grep -c "black_start" || true)
 echo "  frozen spans of 0.4 s or more: $froze"
 echo "  black spans: $black"
@@ -86,7 +94,7 @@ echo "  black spans: $black"
 
 echo "QA sheet"
 tmp=$(mktemp -d)
-"$FFMPEG" -v error -y -i "$film" -vf "fps=1,scale=270:480,tile=6x4:margin=8:padding=6:color=0x11131a" -frames:v 1 -q:v 3 "out/qa_sheet.jpg" || true
+"$FFMPEG" -v error -y -i "$film" -vf "fps=1,scale=480:480:force_original_aspect_ratio=decrease,tile=6x4:margin=8:padding=6:color=0x11131a" -frames:v 1 -q:v 3 "out/qa_sheet.jpg" || true
 rm -rf "$tmp"
 echo "  out/qa_sheet.jpg"
 echo "done: $film"

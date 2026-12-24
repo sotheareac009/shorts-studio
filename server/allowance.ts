@@ -37,10 +37,12 @@ export interface Window {
   resets: number;
 }
 
-/** The parts of making a film that tokens are spent on. */
-export type StepKey = "plan" | "build" | "check" | "frames" | "sound" | "finish" | "other";
+/** The parts of making a film that tokens are spent on, then a short's own. */
+export type StepKey =
+  | "plan" | "build" | "check" | "frames" | "sound" | "finish" | "other"
+  | "outline" | "script" | "retell";
 
-/** What one of them took. See cartoonCost.ts. */
+/** What one of them took. See cartoonCost.ts and shortCost.ts. */
 export interface Step {
   key: StepKey;
   inTokens: number;
@@ -64,7 +66,7 @@ export interface Spent {
   /** What the window read when the job finished, for "how much is left". */
   used?: number;
   resets?: number;
-  /** Where the tokens went, adding up to the total. Films only. */
+  /** Where the tokens went, adding up to the total. */
   steps?: Step[];
   /** How many of `inTokens` were the conversation so far, read again. */
   reread?: number;

@@ -62,6 +62,13 @@ export interface SkillRun {
    */
   doing?: (tool: string, what: string) => string | undefined;
   /**
+   * How far something running in the background has got, for the heartbeat.
+   *
+   * Said instead of the label above: frames are drawn for an hour with
+   * nothing said by the model, and "still working" for an hour is no news.
+   */
+  sofar?: () => Promise<string | undefined>;
+  /**
    * Extra environment for the run.
    *
    * For settings the tools in the work folder read for themselves, so a
@@ -200,7 +207,7 @@ export interface SkillDone {
   limited: Limited | null;
 }
 
-export async function runSkill({ work, prompt, log = () => {}, signal, doing: label, setting, session, resume }: SkillRun): Promise<SkillDone> {
+export async function runSkill({ work, prompt, log = () => {}, signal, doing: label, sofar, setting, session, resume }: SkillRun): Promise<SkillDone> {
   // The subscription, never a card — the same rule as the script writer.
   const environment = { ...process.env, ...(setting ?? {}) };
   delete environment.ANTHROPIC_API_KEY;
@@ -327,8 +334,11 @@ export async function runSkill({ work, prompt, log = () => {}, signal, doing: la
   };
   const heartbeat = setInterval(() => {
     if (Date.now() - lastAt < 28_000) return;
-    log(`  …still ${doing} — ${since()}`);
     lastAt = Date.now();
+    void (async () => {
+      const got = await sofar?.().catch(() => undefined);
+      log(`  …still ${got ?? doing} — ${since()}`);
+    })();
   }, 10_000);
 
   let buffer = "";

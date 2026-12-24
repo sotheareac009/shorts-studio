@@ -49,6 +49,47 @@ export function nameIn(character: string, language: string): string {
   return (isKhmer(language) ? khmer ?? other : other ?? khmer) ?? given;
 }
 
+/**
+ * How a story is told.
+ *
+ * `character`: this channel's own. One recurring character, doubted by
+ * everybody and quietly proved right. `skill`: the cartoon skill as it comes,
+ * with nobody carried over from the last film and no rule about how they act.
+ * `test`: a copy of the first to try changes on; see cartoonFormulaTest.ts.
+ * `own`: one somebody wrote, which comes with the request; see cartoonOwn.ts.
+ */
+export type Formula = "character" | "skill" | "test" | "own";
+
+/** Anything not known is the channel's own, as every older film was. */
+export const formulaOf = (request: { formula?: unknown; own?: unknown }): Formula =>
+  request.formula === "skill" || request.formula === "test" || (request.formula === "own" && request.own)
+    ? (request.formula as Formula)
+    : "character";
+
+/** What the skill asks of the people in a story, in place of `storyRules`. */
+export function skillStoryRules(): string[] {
+  return [
+    `- Whoever the story needs, and nobody else: one clear, ordinary person to follow, and stakes that grow.`,
+    `- If the idea is a legend or cannot be confirmed, say so in the telling ("they say…"). Never state it as fact.`,
+    `- Nothing graphic and nothing political.`,
+  ];
+}
+
+/** The same for the animator, in place of `lookRules`. */
+export function skillLookRules(): string[] {
+  return [
+    `## The cast`,
+    ``,
+    `Nobody here is carried over from another film. Read the narration and design whoever it needs, as the`,
+    `skill's 4.4 describes: their age, clothes and setting come from this story. The kit also holds`,
+    `\`PU_MAO\`, who belongs to other films; leave him out of this one.`,
+    ``,
+    `- Give the main person one strong silhouette and one strong colour, the same in every shot, and make`,
+    `  everybody else look plainly different from them.`,
+    `- How they behave and what their faces do comes from the story.`,
+  ];
+}
+
 /** The longest description worth reading; past this it is a story, not a look. */
 const LOOK_MAX = 4000;
 
@@ -157,10 +198,16 @@ export function storyRules(character: string, language: string, appearance?: str
  * What the animator is told, and the one part of this file that is a
  * specification rather than a direction.
  */
-export function lookRules(character: string, appearance?: string, drawnBefore = false): string[] {
+export function lookRules(
+  character: string,
+  appearance?: string,
+  drawnBefore = false,
+  /** The constants of anybody else already drawn; see `playersFor`. */
+  others: string[] = [],
+): string[] {
   const name = bothNames(character);
   const look = lookIn(appearance);
-  if (look) return describedRules(name, look, drawnBefore);
+  if (look) return describedRules(name, look, drawnBefore, others);
   return [
     `## ${name} — the standing character (import him; do not re-draw him)`,
     ``,
@@ -180,6 +227,8 @@ export function lookRules(character: string, appearance?: string, drawnBefore = 
     `- **A palm-leaf field hat.** A wide flat brim, wider than his head, with a low rounded crown and the`,
     `  woven rings showing. The brim is the silhouette: it is what the audience recognises before his`,
     `  face is readable, so he wears it in every shot, including from behind and in the distance.`,
+    `- **The flag of Cambodia on the front of the hat**, small. The kit draws it, right in every detail: never cover it,`,
+    `  recolour it or draw another over it.`,
     `- **The krama round his neck**, not on his head: red cloth with the white thread through it, wound`,
     `  once with one end hanging down his chest. Hat and krama together are the character.`,
     `- **A blue buttoned shirt** \`#4a7cc0\`, dark loose trousers, and the limbs the kit inks down from`,
@@ -192,11 +241,16 @@ export function lookRules(character: string, appearance?: string, drawnBefore = 
     `- Face: a small closed-mouth smile is his resting expression (\`expr: "neutral"\` with \`"grin"\` when`,
     `  something pleases him). He does not scowl, shout or gape, even when everything around him does.`,
     `  Give the shock, the outrage and the arm-waving to the people doubting him.`,
-    `- Everyone else in the film is new each time and should look plainly different from him: no second`,
+    `- Everyone else in the film${except(others)} is new each time and should look plainly different from him: no second`,
     `  straw hat, no second krama, and no second man in blue. \`townsfolk()\` and \`soldier()\` are there`,
-    `  for the crowd, and \`{ ...PU_MAO, ... }\` is only ever ${name} himself.`,
+    others.includes("PU_MAO")
+      ? `  for the crowd.`
+      : `  for the crowd, and \`{ ...PU_MAO, ... }\` is only ever ${name} himself.`,
   ];
 }
+
+const except = (others: string[]) =>
+  others.length ? ` but ${[...new Set(others)].map((one) => `\`${one}\``).join(" and ")}, listed above,` : "";
 
 /**
  * The same section for a character somebody described.
@@ -204,7 +258,7 @@ export function lookRules(character: string, appearance?: string, drawnBefore = 
  * The first film with these words designs the character in a file of their
  * own; every later one finds that file already in its folder.
  */
-function describedRules(name: string, look: string, drawnBefore: boolean): string[] {
+function describedRules(name: string, look: string, drawnBefore: boolean, others: string[]): string[] {
   return [
     `## ${name} — the standing character (one constant, in \`web/hero.ts\`)`,
     ``,
@@ -245,11 +299,11 @@ function describedRules(name: string, look: string, drawnBefore: boolean): strin
         ]),
     ``,
     `- Every shot uses \`HERO\` itself: the same clothes in every scene, close and far. \`PU_MAO\` is a different`,
-    `  character and is not in this film.`,
+    others.includes("PU_MAO") ? `  character, and plays the person named above.` : `  character and is not in this film.`,
     `- Posture: relaxed. The stillest one on screen; everyone else moves more, and that contrast is the character.`,
     `- Face: a small closed-mouth smile at rest (\`expr: "neutral"\`, \`"grin"\` when pleased). No scowling, shouting`,
     `  or gaping. Give the shock and the arm-waving to the people doubting ${name}.`,
-    `- Everyone else is new each time and must look plainly different: nobody shares ${name}'s hat, hair or main`,
+    `- Everyone else${except(others)} is new each time and must look plainly different: nobody shares ${name}'s hat, hair or main`,
     `  colour. \`townsfolk()\` is there for the crowd.`,
   ];
 }

@@ -11,7 +11,9 @@
  * there is one copy of it here instead of two that drift apart.
  */
 
-import { mkdir, writeFile } from "node:fs/promises";
+import { ENDING, quietAfter, withEnding } from "./cartoonEnd.ts";
+import type { Shape } from "./cartoonShape.ts";
+import { copyFile, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { duration, ffmpeg } from "./ffmpeg.ts";
 import { speak, type SpeakOptions } from "./voiceStudio.ts";
@@ -100,6 +102,13 @@ export interface Timed {
   f0: number;
   f1: number;
   ends_sentence: boolean;
+  /** Which character says it. Absent is the narrator. See cartoonRoles.ts. */
+  who?: string;
+  /** How they say it, when the script says. */
+  mood?: string;
+  /** Cut off by the next one, and with a silence before it. */
+  cut?: true;
+  beat?: true;
 }
 
 export interface Spoken {
@@ -121,6 +130,71 @@ export function sentences(script: string): string[] {
     .split(/(?<=[.!?\u17d4\u2026])\s+/)
     .map((s) => s.trim())
     .filter(Boolean);
+}
+
+/** Letters a second somebody talking can really say. Outside it, the take has stalled, rambled or dropped words. */
+const TALKING = { slowest: 8.5, brisk: 13, usual: 14, fastest: 23 };
+/** The most a slow line is hurried. Past this it is heard as hurried. */
+const MOST_HURRY = 1.15;
+const TAKES = 3;
+
+/**
+ * The longest silence left inside one person's line.
+ *
+ * After a call the voice can stop for a second or more ("Uncle! … … what is
+ * that?"), which on its own is acting and in a conversation is a dropped call.
+ */
+const HESITATION = 0.2;
+const TIGHTEN = `silenceremove=stop_periods=-1:stop_duration=${HESITATION}:stop_threshold=-36dB:detection=rms:window=0.03`;
+
+/** Letters a second, or nothing for a line or a script this cannot judge. */
+function rateOf(text: string, seconds: number): number | undefined {
+  const letters = text.replace(/[^\p{L}\p{M}]/gu, "");
+  if (!seconds || letters.length < 6 || !/^[\p{Script=Khmer}\p{Script=Latin}\p{M}]+$/u.test(letters)) return undefined;
+  return letters.length / seconds;
+}
+
+/** How far a take is from talking speed; 0 is inside the range, or a line this cannot judge. */
+export function offTalking(text: string, seconds: number): number {
+  const rate = rateOf(text, seconds);
+  // Two or three words are said as slowly as they are meant.
+  const slowest = text.replace(/[^\p{L}\p{M}]/gu, "").length < 16 ? 5.5 : TALKING.slowest;
+  return rate && (rate < slowest || rate > TALKING.fastest) ? Math.abs(Math.log(rate / TALKING.usual)) : 0;
+}
+
+/** How much to hurry a line that drags beside the ones around it. 1 is not at all. */
+export const hurryFor = (text: string, seconds: number): number =>
+  Math.min(MOST_HURRY, Math.max(1, TALKING.brisk / (rateOf(text, seconds) ?? TALKING.brisk)));
+
+/**
+ * One line, acted rather than read, and said again when it plainly went wrong.
+ *
+ * A lively read goes astray more often than a level one, and the engine only
+ * notices by comparing a line with the ones before it: the first in a mood
+ * has none. Each go is a film of its own there, or the engine would hold the
+ * next one to the speed of the one just refused.
+ */
+async function actedTake(text: string, file: string, voice: CartoonVoice, film: string, log: Log) {
+  let best: { off: number; seconds: number; file: string } | undefined;
+  for (let go = 0; go < TAKES; go++) {
+    const to = go ? file.replace(/\.wav$/, `-again${go}.wav`) : file;
+    const got = await speak(text, to, speakWith(voice, go ? `${film}-again${go}-${path.basename(file, ".wav")}` : film));
+    const loose = to.replace(/\.wav$/, "-loose.wav");
+    await rename(to, loose);
+    await ffmpeg(["-i", loose, "-af", TIGHTEN, to], "close the gaps in a line");
+    const seconds = await duration(to);
+    const off = offTalking(text, seconds) + (got.check?.misread ? 1 : 0);
+    if (!best || off < best.off) best = { off, seconds, file: to };
+    if (!off) break;
+    if (go < TAKES - 1) log(`  that take came out wrong (${seconds.toFixed(1)}s) — saying it again`);
+  }
+  if (best!.file !== file) await copyFile(best!.file, file);
+  const hurry = hurryFor(text, best!.seconds);
+  if (hurry < 1.03) return best!;
+  const slow = file.replace(/\.wav$/, "-slow.wav");
+  await rename(file, slow);
+  await ffmpeg(["-i", slow, "-af", `atempo=${hurry.toFixed(3)}`, file], "hurry a line");
+  return { ...best!, seconds: await duration(file) };
 }
 
 /**
@@ -155,6 +229,10 @@ export async function speakLines(
    * long still stretches its shot.
    */
   fit?: number[],
+  /** Who says each line and in whose voice, in a film where people talk. */
+  cast?: { who?: string; mood?: string; cut?: true; beat?: true; voice: CartoonVoice; /** Silence after it, instead of the usual breath. */ pause?: number }[],
+  /** Not over frames that were drawn without one. */
+  ending = true,
 ): Promise<Spoken> {
   if (!lines.length) throw new Error("There is nothing to say: the script is empty.");
 
@@ -172,16 +250,30 @@ export async function speakLines(
   for (const [i, text] of lines.entries()) {
     if (signal?.aborted) throw new Error("Cancelled.");
     const raw = path.join(takes, `line-${String(i).padStart(2, "0")}.wav`);
-    const spoken = await speak(text, raw, speakWith(voice, film));
+    const by = cast?.[i];
+    // Spoken by an earlier go at this film, word for word and in this voice.
+    const asked = JSON.stringify([text, by?.who, by?.mood, by?.voice ?? voice]);
+    const noted = raw.replace(/\.wav$/, ".json");
+    const before = await readFile(noted, "utf8").catch(() => "");
+    const kept = before === asked ? await duration(raw).catch(() => 0) : 0;
+    // A film id of its own for each person: the engine holds every line of a
+    // film to the voice of its first, which must not be somebody else's. And
+    // one for each mood, or a shout is evened out to match a murmur.
+    const spoken = kept ? { seconds: kept } : by?.who
+      ? await actedTake(text, raw, by.voice, `${film}-${by.who}${by.mood ? `-${by.mood}` : ""}`, log)
+      : await speak(text, raw, speakWith(voice, film));
     const length = spoken.seconds || (await duration(raw).catch(() => 0));
     if (!length) throw new Error(`Line ${i + 1} came back with no sound in it.`);
+    if (!kept) await writeFile(noted, asked);
 
     // Silence held at the end of this line, inside its own shot.
     const held = heldFor(length, fit?.[i]);
     // The breath goes after every line but the last: a film that ends on a
     // third of a second of silence reads as a video that was cut badly.
-    const gap = i === lines.length - 1 ? 0 : BREATH;
-    const quiet = held + gap;
+    // The end of the film is long enough to be meant. See cartoonEnd.ts.
+    const gap = i === lines.length - 1 ? (ending ? ENDING : 0) : by?.pause ?? BREATH;
+    // To the millisecond: next to nothing is written "4e-16", which ffmpeg does not take.
+    const quiet = Number((held + gap).toFixed(3));
     const padded = path.join(takes, `say-${String(i).padStart(2, "0")}.wav`);
     await ffmpeg([
       "-i", raw,
@@ -201,8 +293,12 @@ export async function speakLines(
       f0: Math.round(at * FPS),
       f1: Math.round((at + length + held) * FPS) - 1,
       ends_sentence: true,
+      ...(by?.who ? { who: by.who } : {}),
+      ...(by?.mood ? { mood: by.mood } : {}),
+      ...(by?.cut ? { cut: by.cut } : {}),
+      ...(by?.beat ? { beat: by.beat } : {}),
     });
-    log(`  ${i + 1}. ${length.toFixed(2)}s${held > 0.05 ? ` + ${held.toFixed(2)}s held` : ""}  ${text.slice(0, 60)}`);
+    log(`  ${i + 1}. ${by?.who ? `${by.who}${by.mood ? `, ${by.mood}` : ""} · ` : ""}${length.toFixed(2)}s${held > 0.05 ? ` + ${held.toFixed(2)}s held` : ""}  ${text.slice(0, 60)}`);
     at += length + quiet;
   }
 
@@ -245,6 +341,9 @@ export async function speakScript(
 export async function writePhrases(into: string, said: Spoken): Promise<number> {
   const frames = Math.round(said.seconds * FPS);
   await mkdir(path.join(into, "work"), { recursive: true });
+  // For finish.sh, which lets the sound go with the picture.
+  const quiet = quietAfter(said.seconds, said.phrases.at(-1)?.end ?? said.seconds);
+  await writeFile(path.join(into, "work", "fade.txt"), quiet ? `${(said.seconds - 1.1).toFixed(3)} 1.1\n` : "");
   await writeFile(
     path.join(into, "work", "phrases.json"),
     JSON.stringify(
@@ -254,7 +353,13 @@ export async function writePhrases(into: string, said: Spoken): Promise<number> 
         frames,
         aligned_by: "spoken one line at a time and measured",
         phrases: said.phrases,
-        pauses: said.phrases.slice(0, -1).map((p) => ({ at: p.end + BREATH / 2, length: BREATH })),
+        pauses: said.phrases.slice(0, -1).map((p, i) => {
+          // As spoken where people talk; one length everywhere else.
+          const length = said.phrases.some((one) => one.who)
+            ? Number((said.phrases[i + 1].start - p.end).toFixed(3))
+            : BREATH;
+          return { at: p.end + length / 2, length };
+        }),
       },
       null,
       1,
@@ -281,23 +386,24 @@ export async function writePhrases(into: string, said: Spoken): Promise<number> 
 export async function writeCaptions(
   into: string,
   said: Spoken,
-  look: { position?: CaptionPosition; colours?: CaptionColours } = {},
+  look: { position?: CaptionPosition; colours?: CaptionColours; shape?: Shape; /** What "The End" is said in. */ language?: string; /** Only the ending, for a film without captions. */ words?: boolean } = {},
 ): Promise<number> {
   const cues: Cue[] = [];
-  for (const line of said.phrases) {
+  for (const line of look.words === false ? [] : said.phrases) {
     cues.push(...timeChunks(piecesFor(line.text, undefined), line.start, line.spoken));
   }
   await mkdir(path.join(into, "work"), { recursive: true });
-  await writeFile(
-    path.join(into, "work", "captions.ass"),
-    toAss(cues, {
+  const quiet = quietAfter(said.seconds, said.phrases.at(-1)?.end ?? said.seconds);
+  if (!cues.length && !quiet) return 0;
+  const ass = toAss(cues, {
       style: "pop",
       // Bottom unless the person moved it. Whatever it is, it is also what
       // the brief reserved before a frame was drawn — see `captionBandFor`.
       position: look.position ?? "bottom",
+      shape: look.shape,
       uppercase: false,
       colours: look.colours,
-    }),
-  );
+    });
+  await writeFile(path.join(into, "work", "captions.ass"), quiet ? withEnding(ass, said.seconds, look.language, look.shape) : ass);
   return cues.length;
 }

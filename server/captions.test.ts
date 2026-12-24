@@ -15,7 +15,7 @@
  */
 import assert from "node:assert/strict";
 import { mkdtemp } from "node:fs/promises";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -32,6 +32,7 @@ import {
   type Cue,
 } from "./captions.ts";
 import { writeCaptions } from "./cartoonVoice.ts";
+import { ENDING, endingRules } from "./cartoonEnd.ts";
 import { briefFor } from "./explainer/run.ts";
 
 let failed = 0;
@@ -162,6 +163,25 @@ await check("a cartoon's captions stop when the speaking stops", async () => {
     Math.abs(last - 4.82) < 0.02,
     `the last word ends at ${last}s; the speaking ends at 4.82s and the shot at 5.82s`,
   );
+});
+
+await check("a film closes after its last word, in its own language", async () => {
+  const phrases = [{ i: 0, text: KHMER, start: 0, end: 4, spoken: 4, f0: 0, f1: 119, ends_sentence: true }];
+  const read = async (seconds: number, look: Parameters<typeof writeCaptions>[2]) => {
+    const into = await mkdtemp(path.join(tmpdir(), "captions-"));
+    await writeCaptions(into, { file: "", seconds, phrases }, look);
+    const file = path.join(into, "work", "captions.ass");
+    return existsSync(file) ? readFileSync(file, "utf8") : "";
+  };
+  const ass = await read(4 + ENDING, { language: "Khmer" });
+  assert.ok(ass.includes("}ចប់") && ass.includes("Style: End,") && ass.includes("Style: Pop,"));
+  const times = [...ass.matchAll(/^Dialogue: [56],\d:\d\d:(\d\d\.\d\d)/gm)].map((m) => Number(m[1]));
+  assert.ok(Math.min(...times) > 5, "the picture is left alone for a while first");
+  const bare = await read(4 + ENDING, { language: "English", words: false, shape: "wide" });
+  assert.ok(bare.includes("}The End") && !/^Dialogue: 0,/m.test(bare), "without captions there is only the ending");
+  assert.ok(!(await read(4, {})).includes("Style: End"), "a film from before there was one is left as it was");
+  assert.equal(await read(4, { words: false }), "");
+  assert.ok(endingRules(300, 102).join().includes("frame 198") && !endingRules(300, 0).length);
 });
 
 await check("every line's words are inside that line", async () => {

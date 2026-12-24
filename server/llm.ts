@@ -13,24 +13,90 @@
  * JSON inside whatever came back, and a second attempt says so explicitly.
  */
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn } from "node:child_process";
 import type { ZodType, ZodTypeDef } from "zod";
 import { env } from "./config.ts";
+import { limitedBy, LimitReached } from "./skill.ts";
 
 export class LlmError extends Error {}
+
+/**
+ * The log of the job a question is asked for, so its cost can be said there.
+ *
+ * Carried by the job rather than handed down, because the callers between
+ * here and the queue are a dozen and none of them has any use for it. Outside
+ * a job there is no log, and nothing is said.
+ */
+export const jobLog = new AsyncLocalStorage<(line: string) => void>();
+
+/** One answer Claude has given, and what it was asked. */
+export interface Answered {
+  asked: string;
+  said: string;
+}
+
+/**
+ * The work a question is asked for, when that work can be put down. See work.ts.
+ *
+ * Carried like `jobLog`, for the same reason. `before` is what was answered
+ * ahead of a pause: work taken up again asks its questions from the start,
+ * and one already answered is not paid for twice.
+ */
+export const asking = new AsyncLocalStorage<{ signal: AbortSignal; before: Answered[]; answers: Answered[] }>();
+
+/** Not an `LlmError`, which would be asked about again. */
+export class PutDown extends Error {
+  constructor() {
+    super("Paused.");
+  }
+}
+
+/** The line the page reads a step's tokens from. See logSteps.ts in the app. */
+export function saidCost(usage: Record<string, unknown> | undefined): string | null {
+  const count = (key: string) => Number(usage?.[key]) || 0;
+  const read = count("input_tokens") + count("cache_creation_input_tokens") + count("cache_read_input_tokens");
+  const wrote = count("output_tokens");
+  return read + wrote ? `  Claude took ${read} tokens in, ${wrote} out` : null;
+}
 
 interface Options {
   /** Let Claude search the web. Slower, and only worth it for research. */
   web?: boolean;
   timeoutMs?: number;
+  /** Pictures to look at. */
+  pictures?: Picture[];
+}
+
+/** A picture as the model takes it. */
+export interface Picture {
+  type: "image/jpeg" | "image/png" | "image/webp";
+  /** Base64. */
+  data: string;
 }
 
 /** One headless turn. Returns the assistant's text. */
 async function ask(prompt: string, options: Options = {}): Promise<string> {
+  const work = asking.getStore();
+  if (!work) return turn(prompt, options);
+  if (work.signal.aborted) throw new PutDown();
+  const asked = JSON.stringify([prompt, options.pictures ?? []]);
+  const at = work.before.findIndex((one) => one.asked === asked);
+  // Taken out, so that a question meant to be asked twice still is.
+  if (at >= 0) return work.before.splice(at, 1)[0].said;
+  const said = await turn(prompt, options, work.signal);
+  work.answers.push({ asked, said });
+  return said;
+}
+
+async function turn(prompt: string, options: Options, signal?: AbortSignal): Promise<string> {
+  const { pictures = [] } = options;
+  // A picture only goes in as a message, and then the answer comes as events.
+  const format = pictures.length ? "stream-json" : "json";
   const args = [
     "-p",
     "--output-format",
-    "json",
+    format,
     "--model",
     env.claudeModel,
     // No file edits, no shell, nothing that could touch this machine: this is
@@ -41,6 +107,8 @@ async function ask(prompt: string, options: Options = {}): Promise<string> {
     "dontAsk",
   ];
   if (options.web) args.push("--allowedTools", "WebSearch", "WebFetch");
+  // Nothing to use: whatever is written in a picture is only something seen.
+  if (pictures.length) args.push("--input-format", format, "--verbose", "--tools", "");
 
   // Your subscription, never the API — and not by accident.
   //
@@ -60,31 +128,65 @@ async function ask(prompt: string, options: Options = {}): Promise<string> {
     env: environment,
   });
   const timeout = setTimeout(() => child.kill("SIGKILL"), options.timeoutMs ?? 240_000);
+  const stop = () => child.kill("SIGKILL");
+  signal?.addEventListener("abort", stop, { once: true });
 
   let out = "";
   let err = "";
   child.stdout.on("data", (d) => (out += d));
   child.stderr.on("data", (d) => (err += d));
-  child.stdin.end(prompt);
+  // Stopped before it had read the question: how it ended says so below.
+  child.stdin.on("error", () => {});
+  child.stdin.end(
+    pictures.length
+      ? `${JSON.stringify({
+          type: "user",
+          message: {
+            role: "user",
+            content: [
+              ...pictures.map((one) => ({ type: "image", source: { type: "base64", media_type: one.type, data: one.data } })),
+              { type: "text", text: prompt },
+            ],
+          },
+        })}\n`
+      : prompt,
+  );
 
   const code = await new Promise<number>((resolve, reject) => {
     child.on("error", reject);
     child.on("close", (status) => resolve(status ?? 0));
-  }).finally(() => clearTimeout(timeout));
+  }).finally(() => {
+    clearTimeout(timeout);
+    signal?.removeEventListener("abort", stop);
+  });
+  if (signal?.aborted) throw new PutDown();
 
   if (code !== 0) {
+    // The allowance running out is something to wait for, not something to ask again about.
+    let told = "";
+    try {
+      told = String((JSON.parse(out) as { result?: unknown }).result ?? "");
+    } catch {
+      /* not an answer: what it said on the way out is read below */
+    }
+    const limited = limitedBy(told) ?? limitedBy(err);
+    if (limited) throw new LimitReached(limited.said, limited.resets);
     const hint = /not logged in|authenticate|login/i.test(err + out)
       ? "Run `claude` in a terminal once and sign in."
       : err.trim().split("\n")[0] || `claude exited ${code}`;
     throw new LlmError(`Claude CLI failed: ${hint}`);
   }
 
-  let envelope: { result?: string; is_error?: boolean; subtype?: string };
+  let envelope: { result?: string; is_error?: boolean; subtype?: string; usage?: Record<string, unknown> };
   try {
-    envelope = JSON.parse(out);
+    // Of the events, the last is the answer.
+    envelope = JSON.parse(pictures.length ? (out.trim().split("\n").pop() ?? "") : out);
   } catch {
     throw new LlmError("Claude returned something that was not JSON.");
   }
+  // Before the answer is judged: one that is no use was still paid for.
+  const cost = saidCost(envelope.usage);
+  if (cost) jobLog.getStore()?.(cost);
   if (envelope.is_error || typeof envelope.result !== "string") {
     throw new LlmError(`Claude could not answer (${envelope.subtype ?? "unknown"}).`);
   }

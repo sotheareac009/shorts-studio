@@ -88,6 +88,8 @@ export interface Unfinished {
   id: string;
   title: string;
   stage: Stage;
+  /** Not all spoken yet: its length and frames are not known. Only a 2D film is noted this early. */
+  voiced?: false;
   /** Everything it was asked for, so resuming needs no form filled in again. */
   request: CartoonRequest;
   script: string;
@@ -176,7 +178,7 @@ export async function unfinished(): Promise<Unfinished[]> {
     // into the library when the film is collected, which is why both places
     // are looked at: a film whose extra languages failed has a note, a drawn
     // film, and nothing at all in `work/voice.wav`.
-    if (!spokenStill(id)) continue;
+    if (saved.voiced !== false && !spokenStill(id)) continue;
     const drawn = existsSync(path.join(CARTOON_DIR, `${id}.mp4`));
     const left = saved.extras.filter((name) => !saved.done.includes(name));
     if (drawn && left.length === 0) {

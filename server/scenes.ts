@@ -241,6 +241,9 @@ function fingerprint(text: string, v: VoiceSettings): string {
 const takeName = (project: string, index: number, text: string, v: VoiceSettings) =>
   `${project}-v${index}-${fingerprint(text, v)}-${Date.now().toString(36)}.wav`;
 
+/** When a take was spoken, which is the number on the end of its name. */
+export const spokenAt = (file: string) => parseInt(/-([0-9a-z]+)\.wav$/.exec(file)?.[1] ?? "0", 36);
+
 /** Any take of this scene made from exactly these words and settings. */
 const takePrefix = (project: string, index: number, text: string, v: VoiceSettings) =>
   `${project}-v${index}-${fingerprint(text, v)}-`;

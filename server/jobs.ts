@@ -12,6 +12,7 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { jobLog } from "./llm.ts";
 
 export type JobStatus = "queued" | "running" | "done" | "error" | "paused";
 
@@ -61,6 +62,9 @@ function progressOf(line: string): number | null {
   }
   if (line.startsWith("Timed")) return 0.74;
   if (line.startsWith("Animating")) return 0.77;
+  const wide = line.match(/rendering frames: (\d+) of (\d+) done, .*\(16:9\)$/);
+  if (wide) return 0.05 + 0.85 * (Number(wide[1]) / Number(wide[2]));
+  if (line.startsWith("Encoding the 16:9")) return 0.92;
   if (line.startsWith("Stitched")) return 0.87;
   if (line.startsWith("Made a")) return 0.91;
   if (line.startsWith("Final render")) return 0.94;
@@ -166,22 +170,13 @@ export function create<T>(
 
   // Queued behind whatever is already rendering.
   running = running.then(async () => {
-    if (job.controller.signal.aborted) {
-      const paused = wasPaused(job.controller.signal);
-      job.status = paused ? "paused" : "error";
-      job.error = paused ? "Paused before it started." : "Cancelled before it started.";
-      emit(job, paused ? "paused" : "error", { error: job.error });
-      return;
-    }
+    // Taken out of the queue while it waited; `cancel` has said so already.
+    if (job.controller.signal.aborted) return;
     job.status = "running";
     emit(job, "status", { status: job.status });
     try {
-      job.result = await work(
-        job.id,
-        log,
-        job.controller.signal,
-        (data) => emit(job, "step", data),
-        part,
+      job.result = await jobLog.run(log, () =>
+        work(job.id, log, job.controller.signal, (data) => emit(job, "step", data), part),
       );
       job.status = "done";
       job.progress = 1;
@@ -228,6 +223,14 @@ export function cancel(id: string, how: "cancel" | "pause" = "cancel"): boolean 
   const job = jobs.get(id);
   if (!job || job.status === "done") return false;
   job.controller.abort(how === "pause" ? PAUSED : undefined);
+  // Nothing has begun, so there is nothing to wait for. Its turn may be an
+  // hour away, and the page would say "Pausing…" for all of it.
+  if (job.status === "queued") {
+    const paused = wasPaused(job.controller.signal);
+    job.status = paused ? "paused" : "error";
+    job.error = paused ? "Paused before it started." : "Cancelled before it started.";
+    emit(job, paused ? "paused" : "error", { error: job.error });
+  }
   return true;
 }
 

@@ -15,3 +15,7 @@ data/pictures/
 # eyeballing caption sizes, not something the engine reads.
 reference/
 .DS_Store
+
+# The 2D drawing kit's own Python: kit/cutout/setup.sh makes it.
+kit/cutout/.venv*/
+__pycache__/

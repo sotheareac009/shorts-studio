@@ -107,8 +107,9 @@ This needs `voice-clone-tts` next to this folder, with its Python set up.
 |---|---|
 | `server/` | The engine |
 | `kit/cartoon/` | The cartoon drawing and sound kit |
+| `kit/cutout/` | The 2D animation drawing kit. It sets itself up the first time; it needs `brew install cairo pkgconf` |
 | `data/videos`, `data/cartoons`, `data/explainers` | Finished videos |
-| `data/cast/` | Your cartoon characters |
+| `data/cast/`, `data/cast-2d/` | Your cartoon characters, and your 2D ones |
 | `data/accounts/` | Signed-in Facebook and TikTok browsers. **Private: never share.** |
 | `data/work/` | Unfinished work. Resume needs it, and so does remaking a cartoon in another language. |
 

@@ -79,6 +79,8 @@ export const CARTOON_DIR = path.join(ROOT, "data", "cartoons");
  * names as its upstream. See kit/cartoon/README.md.
  */
 export const CARTOON_KIT = path.join(ROOT, "kit", "cartoon");
+/** What draws a 2D animation: flat cut-out people, from a plan. See cutout.ts. */
+export const CUTOUT_KIT = path.join(ROOT, "kit", "cutout");
 /**
  * Signed-in browser profiles for Facebook and TikTok.
  *
@@ -93,6 +95,10 @@ export const ACCOUNT_DIR = path.join(ROOT, "data", "accounts");
 export const PICTURE_DIR = path.join(ROOT, "data", "pictures");
 /** Characters somebody described, as they were drawn the first time. */
 export const CAST_DIR = path.join(ROOT, "data", "cast");
+/** The same for 2D animations, whose people are drawn another way. */
+export const CUTOUT_CAST_DIR = path.join(ROOT, "data", "cast-2d");
+/** The story formulas somebody wrote. See cartoonOwn.ts. */
+export const FORMULAS_DIR = path.join(ROOT, "data", "formulas");
 export const FONT_DIR = path.join(ROOT, "assets", "fonts");
 
 /** A .env read by hand: one file, five keys, no dependency worth adding. */

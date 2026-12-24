@@ -16,7 +16,7 @@ import { CARTOON_KIT } from "./config.ts";
 import {
   bothNames, bringHero, DEFAULT_CHARACTER, keepHero, lookFor, lookIn, lookRules, nameIn, storyRules,
 } from "./cartoonCast.ts";
-import { addCast, castList, findCast, readEntry, removeCast, renameCast } from "./castStore.ts";
+import { addCast, castMatches, castList, findCast, readEntry, removeCast, renameCast, searchCast } from "./castStore.ts";
 
 let failed = 0;
 const ok = (what: string) => console.log(`  ok   ${what}`);
@@ -83,6 +83,7 @@ check("the kit really has the man the brief promises", () => {
   const toon = readFileSync(path.join(CARTOON_KIT, "web", "toon.ts"), "utf8");
   assert.ok(/export const PU_MAO: Outfit = \{/.test(toon), "toon.ts exports him");
   assert.ok(/o\.hat === "straw"/.test(toon), "and draws the field hat he wears");
+  assert.ok(/hatFlag: true,/.test(toon), "and the flag on it");
   assert.ok(/const kramaScarf = \(/.test(toon), "and the krama at his neck");
   assert.ok(/straw\?: string;/.test(toon) && /scarf\?: boolean;/.test(toon), "both are part of an Outfit");
   // The brief describes what PU_MAO draws; a value changed in one place and
@@ -187,6 +188,15 @@ check("the kit has the two places the brief says extras are drawn", () => {
     assert.equal(none, false, "and no words means no hero file");
   });
 }
+
+check("somebody is found by any part of the name or the words, Khmer included", () => {
+  const him = { name: "ធនញ្ជ័យ King", appearance: "A thin boy, red Krama" };
+  for (const text of ["ធនញ្ជ", "king", "KRAMA red", " boy  thin ", "ធន\u200bញ្ជ័យ"]) assert.ok(castMatches(him, text), text);
+  for (const text of ["ពូម៉ៅ", "king blue", "rama", "hin"]) assert.ok(!castMatches(him, text), text);
+  const sleepy = { name: "Sleepy", appearance: "looking like a king" };
+  assert.deepEqual(searchCast([sleepy, him], "king"), [him, sleepy], "a name comes before a description");
+  assert.ok(!castMatches({}, "x"), "nor does nobody match something");
+});
 
 console.log(failed ? `\n${failed} failed` : "\nall good");
 process.exit(failed ? 1 : 0);

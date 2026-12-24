@@ -3,7 +3,7 @@
  * Asks Claude nothing.
  */
 import assert from "node:assert/strict";
-import { designPrompt, drawHero, heroFrom, needsDesign } from "./cartoonPreview.ts";
+import { designPrompt, drawHero, heroFrom, lookFrom, needsDesign, pictureIn } from "./cartoonPreview.ts";
 
 let failed = 0;
 const check = async (what: string, run: () => void | Promise<void>) => {
@@ -28,6 +28,22 @@ await check("the prompt has the words and the kit's own type", () => {
 await check("the usual look asks for no design; new words do", async () => {
   assert.equal(await needsDesign({ appearance: "  " }), false);
   assert.equal(await needsDesign({ appearance: `nobody ${Date.now()}` }), true);
+});
+await check("a picture is a new design, with or without words", async () => {
+  const one = "data:image/jpeg;base64,AAAA";
+  assert.equal(await needsDesign({ pictures: [one] }), true);
+  assert.throws(() => pictureIn({ pictures: [one, one] }), /One picture/);
+  assert.throws(() => pictureIn({ pictures: ["https://a.b/c.jpg"] }), /cannot be read/);
+  const alone = await designPrompt("Srey Mom", "", true);
+  assert.ok(/LOOK:/.test(alone) && !alone.includes('""') && !alone.includes("${"));
+  assert.ok((await designPrompt("Srey Mom", "a red hat", true)).includes('"a red hat"'));
+  assert.ok(!/LOOK:|picture/.test(prompt), "words alone are asked for as before");
+});
+await check("what was seen in the picture is read from the reply", () => {
+  assert.equal(lookFrom("LOOK: A girl of ten,\nred dress.\n\n```ts\nx\n```"), "A girl of ten, red dress.");
+  assert.equal(lookFrom("**LOOK:** An old man.\n```ts\nx\n```"), "An old man.");
+  assert.throws(() => lookFrom("NOBODY"), /anybody in that picture/);
+  assert.throws(() => lookFrom("```ts\nx\n```"), /LOOK/);
 });
 await check("a reply that is more than a character is refused", () => {
   assert.throws(() => heroFrom("Sorry, no."), /HERO/);

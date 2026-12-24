@@ -5,7 +5,9 @@
  * not is worse than none.
  */
 import assert from "node:assert/strict";
-import { stepOf, tally, withSteps } from "./cartoonCost.ts";
+import { framesSaid, framesSoFar, spentSoFar, stepOf, tally, withSteps } from "./cartoonCost.ts";
+import { create } from "./jobs.ts";
+import { jobLog, saidCost } from "./llm.ts";
 
 let failed = 0;
 function check(what: string, run: () => void) {
@@ -81,6 +83,27 @@ check("looking at an earlier film before starting is planning", () => {
 });
 check("the same reply in two files is one reply", () => {
   assert.equal(tally([film, film])!.inTokens, 922);
+});
+check("an explainer's page, stills and render", () => {
+  assert.equal(stepOf({ name: "Write", what: "/w/a1.html" }), "build");
+  assert.equal(bash("node render.mjs a1.html --stills 1,2"), "check");
+  assert.equal(bash("node render.mjs a1.html a1.mp4 30 1 8"), "frames");
+});
+for (const bad of ["", "data/work/cartoon", "data/work/cartoon/..", "../data/work/cartoon/a", "data/work/cartoon/a/../../b", "/etc", "data/work/other/a"]) {
+  const got = await spentSoFar(bad);
+  assert.equal(await framesSoFar(bad), 0);
+  check(`"${bad}" is not a film's folder`, () => assert.equal(got, null));
+}
+check("frames are said only while some are still to draw", () => {
+  assert.equal(framesSaid(182, 2433), "rendering frames: 182 of 2433 done, 2251 left");
+  assert.equal(framesSaid(0, 2433), undefined);
+  assert.equal(framesSaid(2433, 2433), undefined);
+});
+const job = create("t", async () => jobLog.getStore()?.(saidCost({ input_tokens: 5, cache_read_input_tokens: 10, output_tokens: 7 })!));
+while (job.status !== "done" && job.status !== "error") await new Promise((r) => setTimeout(r, 5));
+check("a question asked in a job says its cost in that job's log", () => {
+  assert.match(job.lines[0], /^\[\d\d:\d\d:\d\d\]   Claude took 15 tokens in, 7 out$/);
+  assert.equal(saidCost(undefined), null);
 });
 check("nothing to read is no breakdown", () => assert.equal(tally([""]), null));
 check("a total that recorded too little is put right, keeping the measured share", () => {

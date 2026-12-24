@@ -3,7 +3,8 @@ Private study only. Videos: vids/ (720p, original EN audio), transcripts: tx/, p
 30 fps contact sheets: measure/<video>_sheets/ (each sheet = 2 s, 60 frames).
 
 ## Format
-- Vertical 1080x1920, 30 fps, 31-78 s (median ~60 s), voice starts at frame 1-4 (no intro, no logo, no outro, no CTA).
+- Vertical 1080x1920, 30 fps, 31-78 s (median ~60 s), voice starts at frame 1-4 (no intro, no logo, no CTA).
+  OUR RULE: about 3 s after the last word for the end scene, then it closes. See "The ending" in the brief.
 - Voice: one male narrator, fast and steady: 3.5-4.1 words/s (median 3.7), almost no pauses (word gaps >0.25 s total <1 s per video).
 - Loudness -14 LUFS integrated, LRA ~2.4 LU (heavily compressed). Music/SFX bed under voice only ~5-10 dB below speech.
 - Captions: one word (sometimes 2-3) at a time, white bold sans, thin black outline, lower-middle, hard swaps on each word.

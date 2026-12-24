@@ -19,7 +19,7 @@
  * of it, so a failure is recorded against that idea and the list carries on.
  */
 
-import { renderLanguages, pickLanguages } from "./languages.ts";
+import { renderLanguages, pickLanguages, stillThere, type Kept } from "./languages.ts";
 import { type RenderRequest, type RenderResult } from "./render.ts";
 import { write as writeScript } from "./script.ts";
 
@@ -104,6 +104,8 @@ export async function renderBatch(
   signal?: AbortSignal,
   step: (data: unknown) => void = () => {},
   part: (index: number, total: number) => void = () => {},
+  /** What an earlier pass at this list got done. See runs.ts. */
+  kept?: { items: (Kept & { state: "waiting" | "done" | "failed"; why?: string })[]; save: () => Promise<void> },
 ): Promise<BatchResult> {
   const { ideas, seconds, tone, language, languages: asked, ...settings } = request;
   const languages = pickLanguages(asked, language);
@@ -124,13 +126,33 @@ export async function renderBatch(
     // line straight after, which is what carries the new figure to the page.
     part(index, ideas.length);
     const nth = `${index + 1} of ${ideas.length}`;
-    log(`── ${nth}: ${idea}`);
     const tell = (over: Partial<BatchStep["batch"]>, video?: RenderResult) =>
       step({ batch: { index, total: ideas.length, idea, state: "writing", ...over }, video });
 
+    const item = kept?.items[index];
+    if (item?.state === "failed") {
+      const why = item.why ?? "it did not come out";
+      failed.push({ idea, why });
+      tell({ state: "failed", why });
+      continue;
+    }
+    const before = Object.values(item?.made ?? {}).filter(stillThere);
+    if (item?.state === "done" && before.length) {
+      videos.push(...before);
+      log(`  ${nth}, "${before[0].title}", is already made`);
+      tell({ state: "done", title: before[0].title, made: before.length }, before[0]);
+      continue;
+    }
+    log(`── ${nth}: ${idea}`);
+
     try {
       tell({ state: "writing" });
-      const script = await writeScript({ idea, seconds, tone, language }, log);
+      if (item?.script) log("  using the script already written for it");
+      const script = item?.script ?? (await writeScript({ idea, seconds, tone, language }, log));
+      if (item) {
+        item.script = script;
+        await kept!.save();
+      }
       log(`  "${script.title}" — ${script.scenes.length} scenes`);
       tell({ state: "rendering", title: script.title, scenes: script.scenes.length });
 
@@ -139,13 +161,19 @@ export async function renderBatch(
       // over one set of pictures — the drawing happens once per idea, not
       // once per video.
       const set = await renderLanguages(
-        { ...settings, script, language, languages },
+        { ...settings, script, language, languages, idea },
         `${id}-${index + 1}`,
         log,
         signal,
         step,
+        undefined,
+        item && { ...item, save: kept!.save },
       );
       videos.push(...set.videos);
+      if (item) {
+        item.state = "done";
+        await kept!.save();
+      }
       for (const miss of set.failed) {
         failed.push({ idea: `${idea} (${miss.language})`, why: miss.why });
       }
@@ -163,6 +191,11 @@ export async function renderBatch(
       if (signal?.aborted) throw new Error("Cancelled.");
       const why = (e as Error).message || "something went wrong";
       failed.push({ idea, why });
+      if (item) {
+        item.state = "failed";
+        item.why = why;
+        await kept!.save();
+      }
       log(`  ${nth} did not come out: ${why}`);
       log(`  carrying on with the rest — this one can be tried again on its own`);
       tell({ state: "failed", why });

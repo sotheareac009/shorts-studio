@@ -15,6 +15,6 @@ count=$(find "$dir" -name 'f*.jpg' | wc -l | tr -d ' ')
 rows=$(( (count + cols - 1) / cols ))
 mkdir -p "$(dirname "$out")"
 "$FFMPEG" -v error -y -pattern_type glob -i "$dir/f*.jpg" \
-  -frames:v 1 -vf "scale=270:480,tile=${cols}x${rows}:margin=8:padding=6:color=0x11131a" \
+  -frames:v 1 -vf "scale=480:480:force_original_aspect_ratio=decrease,tile=${cols}x${rows}:margin=8:padding=6:color=0x11131a" \
   -q:v 3 "$out"
 echo "$count frame(s) -> $out"

@@ -18,6 +18,8 @@ import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import type { Spent, Step, StepKey } from "./allowance.ts";
+import { drawnFrames } from "./cartoonResume.ts";
+import { WORK_DIR } from "./config.ts";
 
 /** The order the page lists them in, which is the order the work happens. */
 const ORDER: StepKey[] = ["plan", "build", "check", "frames", "sound", "finish", "other"];
@@ -44,10 +46,12 @@ export function stepOf({ name, what }: Call): StepKey | undefined {
   if (name === "Write" || name === "Edit") {
     if (/PLAN\.md$/.test(what)) return "plan";
     if (/\/audio\//.test(what)) return "sound";
-    if (/\/web\/|\.ts$/.test(what)) return "build";
+    if (/\/web\/|\.ts$|\.html$/.test(what)) return "build";
     return undefined;
   }
   if (/render\.mjs["']?\s+frames\b/.test(what)) return "frames";
+  // An explainer's own renderer sits in its folder and takes the page's name.
+  if (/\bnode\s+(\.\/)?render\.mjs\b/.test(what)) return /--stills\b/.test(what) ? "check" : "frames";
   if (/finish\.sh\s+["'\w]|\bout\/[\w-]+\.(mp4|jpg)/.test(what)) return "finish";
   if (name === "Bash") {
     const changes = /\bsed -i\b|\.write\(|write_text\(|open\([^)]*["']w["']|cat\s*>\s*\S/.test(what);
@@ -171,6 +175,35 @@ export function withSteps(spent: Spent, got: Tally): Spent {
       : got.steps,
   };
 }
+
+/**
+ * A film's work folder, from the name its own log gives it.
+ *
+ * Anything that is not one is nothing, because the name came off the wire.
+ */
+function filmFolder(work: string): string | null {
+  const [data, inside, kind, name, ...rest] = work.split("/");
+  if (data !== "data" || inside !== "work" || rest.length) return null;
+  if (!/^(cartoon|explainer)$/.test(kind ?? "") || !/^[\w-]+$/.test(name ?? "")) return null;
+  return path.join(WORK_DIR, kind, name);
+}
+
+/** What a film being made has taken so far. */
+export async function spentSoFar(work: string): Promise<Tally | null> {
+  const folder = filmFolder(work);
+  return folder ? costFrom(folder) : null;
+}
+
+/** How many of its frames are drawn. An explainer keeps none to count. */
+export async function framesSoFar(work: string): Promise<number> {
+  return filmFolder(work) && work.includes("/cartoon/") ? drawnFrames(path.basename(work)) : 0;
+}
+
+/** The same count as the log says it, or nothing before the first and after the last. */
+export const framesSaid = (drawn: number, all: number): string | undefined =>
+  drawn > 0 && drawn < all
+    ? `rendering frames: ${drawn} of ${all} done, ${all - drawn} left`
+    : undefined;
 
 /** Every conversation held in a film's work folder, helpers' included. */
 export async function costFrom(work: string): Promise<Tally | null> {

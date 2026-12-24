@@ -38,11 +38,15 @@ import {
   type Stopped,
 } from "./cartoonResume.ts";
 import {
+  bothShapes,
   resumeCartoon,
   runCartoon,
   type CartoonRequest,
   type CartoonResult,
 } from "./cartoon.ts";
+import { formulaOf, type Formula } from "./cartoonCast.ts";
+import { checkOwn, type OwnFormula } from "./cartoonOwn.ts";
+import type { RoleVoices } from "./cartoonRoles.ts";
 import { fromTheLimit, LimitReached, type Log } from "./skill.ts";
 import { wasPaused } from "./jobs.ts";
 
@@ -75,6 +79,13 @@ export interface CartoonIdea {
   script?: string;
   /** The title that came with that script. */
   title?: string;
+  /** How that script was told, when it is not how the rest of the list is. */
+  formula?: Formula;
+  /** That formula itself, when somebody wrote it, and the voices of its people. */
+  own?: OwnFormula;
+  voices?: RoleVoices;
+  /** What that script calls the main character, when the rest of the list says another name. */
+  character?: string;
 }
 
 export interface CartoonBatchRequest extends CartoonSettings {
@@ -99,6 +110,11 @@ export function pickCartoonIdeas(list: unknown): CartoonIdea[] {
         idea: String(given.idea ?? "").replace(/^\s*(?:[-*\u2022\u2013]|\d+[.)])\s+/, "").trim(),
         script: given.script?.trim() || undefined,
         title: given.title?.trim() || undefined,
+        ...(typeof given.character === "string" && given.character.trim() ? { character: given.character.trim() } : {}),
+        ...(given.formula ? { formula: formulaOf(given) } : {}),
+        ...(given.formula && given.voices ? { voices: given.voices } : {}),
+        // An own formula that did not arrive whole is an error, not another formula.
+        ...(given.formula === "own" ? { formula: "own" as const, own: checkOwn(given.own) } : {}),
       };
     })
     .filter((one) => one.idea)
@@ -122,6 +138,13 @@ export interface BatchIdea {
   script?: string;
   /** What the film is called: given with the script, or what it came out as. */
   title?: string;
+  /** How that script was told, when it is not how the rest of the list is. */
+  formula?: Formula;
+  /** That formula itself, when somebody wrote it, and the voices of its people. */
+  own?: OwnFormula;
+  voices?: RoleVoices;
+  /** What that script calls the main character. */
+  character?: string;
   /** Why it did not come out, for the one case where that is final. */
   why?: string;
 }
@@ -372,6 +395,8 @@ async function carryOn(
        * is carried on from its frames; otherwise it starts from the script.
        */
       const already = await readNote(filmId);
+      // Finished, and cut off while its other shape was being drawn.
+      const drawn = already ? null : await readJson<CartoonResult>(path.join(CARTOON_DIR, `${filmId}.json`));
       if (already) log(`  this one was part way through — carrying it on rather than redrawing it`);
       else if (entry.script) log(`  "${entry.title ?? entry.idea}" — using the script you read, not a new one`);
       tell({ state: already ? "resuming" : "making" });
@@ -379,10 +404,21 @@ async function carryOn(
 
       const film = already
         ? await resumeCartoon(filmId, log, signal)
+        : drawn?.file
+        ? await bothShapes(drawn, list.settings, log, signal)
         : await runCartoon(
             // A script that was written and read before the list started is
             // the one that gets made; without one, the film writes its own.
-            { ...list.settings, idea: entry.idea, script: entry.script, title: entry.title },
+            {
+              ...list.settings,
+              idea: entry.idea,
+              script: entry.script,
+              title: entry.title,
+              formula: entry.formula ?? list.settings.formula,
+              own: entry.formula ? entry.own : list.settings.own,
+              voices: (entry.formula && entry.voices) || list.settings.voices,
+              character: entry.character ?? list.settings.character,
+            },
             filmId,
             log,
             signal,

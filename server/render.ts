@@ -12,6 +12,8 @@
 import { mkdir, writeFile, readFile, rm, stat } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
+import type { Spent } from "./allowance.ts";
+import { shortCost } from "./shortCost.ts";
 import { FONT_DIR, VIDEO_DIR, WORK_DIR, PYTHON_DIR } from "./config.ts";
 import { deliver } from "./deliver.ts";
 import { duration, ffmpeg } from "./ffmpeg.ts";
@@ -19,6 +21,7 @@ import { FRAME_H, FRAME_W, type ImageSource } from "./images.ts";
 import {
   drawOne as drawScene,
   keptTakes,
+  spokenAt,
   newProject,
   SCENE_DIR,
   speakOne,
@@ -122,6 +125,11 @@ export interface RenderRequest {
    */
   respeak?: boolean;
   /**
+   * Takes from this moment on are not spoken again even so. A render that was
+   * put down half way through speaking has already done those.
+   */
+  respeakSince?: number;
+  /**
    * A folder of the person's own to put a copy in, one folder per video,
    * named after the video. Left out, nothing is copied anywhere and the
    * library is the only place it lands. See deliver.ts.
@@ -147,6 +155,8 @@ export interface RenderRequest {
    * the right title and hashtags when it is posted. See retell.ts.
    */
   language?: string;
+  /** What it was asked for with, so the page can say an idea is a video already. See shortIdeas.ts. */
+  idea?: string;
 }
 
 export interface RenderResult {
@@ -183,6 +193,8 @@ export interface RenderResult {
   seconds: number;
   bytes: number;
   created: number;
+  /** The Claude tokens its words took. See shortCost.ts. */
+  spent?: Spent;
 }
 
 type Log = (line: string) => void;
@@ -499,9 +511,10 @@ export async function render(
     mastering: request.voice.mastering,
     speed: request.voice.speed,
   };
-  const kept = request.respeak
-    ? scenes.map(() => null)
-    : await keptTakes(project, scenes.map((s) => s.text), settings);
+  const since = request.respeak ? (request.respeakSince ?? Infinity) : 0;
+  const kept = (await keptTakes(project, scenes.map((s) => s.text), settings)).map((file) =>
+    file && spokenAt(file) >= since ? file : null,
+  );
   if (request.respeak) log("  speaking every scene again, as asked");
   const already = kept.filter(Boolean).length;
   log(
@@ -718,6 +731,12 @@ export async function render(
     bytes: size,
     created: Date.now(),
   };
+  // Looked up now, while the conversation that wrote it is certainly there.
+  // Never worth losing a finished video over.
+  result.spent = await shortCost({
+    lines: request.script.scenes.map((scene) => scene.text),
+    created: result.created,
+  }).catch(() => undefined);
   // A copy where the person asked for it, in a folder with the video's own
   // title on it. The video, the subtitles and the cover are all on disk by
   // now, and this cannot fail the render whatever is wrong with the

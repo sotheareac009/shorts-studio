@@ -39,6 +39,8 @@ export type Outfit = {
    * is what a standing character needs more than a face does.
    */
   straw?: string;
+  /** The flag of Cambodia sewn on the front of a straw hat: `hatFlag: true`. */
+  hatFlag?: boolean;
   /**
    * The krama worn round the neck instead of on the head: `scarf: true`.
    *
@@ -164,6 +166,7 @@ export const PU_MAO: Outfit = {
   skin: "#c98a5c",
   hat: "straw",
   straw: "#e7d3a0",
+  hatFlag: true,           // the flag of Cambodia, on the front of the hat
   hair: INK,               // black, showing under the brim
   moustache: INK,          // small and black, not grey
   scarf: true,             // the krama at the neck, not on the head
@@ -555,6 +558,24 @@ const kramaScarf = (
   return { x, y0, y1: y1 + 0.035 * HH };
 };
 
+/**
+ * The flag of Cambodia, `w` by `h` about (x, y): blue, red twice as deep,
+ * blue, and Angkor Wat in white. Three towers on a base is all of the temple
+ * that can be read at this size.
+ */
+const cambodia = (p: Pen, R: (pts: P2[]) => P2[], x: number, y: number, w: number, h: number, u: number) => {
+  const box = (x0: number, y0: number, x1: number, y1: number): P2[] =>
+    R([[x + x0 * w, y + y0 * h], [x + x1 * w, y + y0 * h], [x + x1 * w, y + y1 * h], [x + x0 * w, y + y1 * h]]);
+  p.poly(box(-0.5, -0.5, 0.5, 0.5), "#032ea1", 0);
+  p.poly(box(-0.5, -0.25, 0.5, 0.25), "#e00025", 0);
+  p.poly(box(-0.28, 0.12, 0.28, 0.2), "#ffffff", 0);
+  p.poly(box(-0.22, 0.03, 0.22, 0.13), "#ffffff", 0);
+  for (const [at, half, top] of [[-0.16, 0.05, -0.1], [0, 0.065, -0.21], [0.16, 0.05, -0.1]])
+    p.poly(R([[x + (at - half) * w, y + 0.05 * h], [x + (at - half) * w, y + (top + 0.12) * h], [x + at * w, y + top * h],
+      [x + (at + half) * w, y + (top + 0.12) * h], [x + (at + half) * w, y + 0.05 * h]]), "#ffffff", 0);
+  p.poly(box(-0.5, -0.5, 0.5, 0.5), null, 2.4 * u);
+};
+
 const hatOn = (p: Pen, o: Outfit, hp: P2[], H: Blob, cx: number, hc: number, light: number, seed: number, facing: number, side: boolean) => {
   const W = 2 * H.a, HH = 2 * H.b, u = W / 100, crown = hc - H.b, ow = 0.85 * 5 * u;
   const a = H.rot + rad(4 * (rnd(seed, 20) - 0.5)); // tilt with the head, +-2 deg extra
@@ -727,6 +748,7 @@ const hatOn = (p: Pen, o: Outfit, hp: P2[], H: Blob, cx: number, hc: number, lig
     p.clip(dome, () => {
       p.stroke(R(ellPts(cx, yb, dw * 0.78, dh * 0.78, 180, 360)), 1.3 * u, weave);
     });
+    if (o.hatFlag) cambodia(p, R, cx + (side ? 0.08 * W : 2 * u * facing), crown - 0.115 * HH, (side ? 30 : 38) * u, 24 * u, u);
   } else if (o.hat === "tophat") {
     const yb = crown + 0.22 * HH, ht = 0.8 * HH, wb = 0.31 * W, wt = 0.33 * W, col = "#2e2a36";
     const body = R([...sag(yb, wb).reverse(), [cx - wt, yb - ht], [cx + wt, yb - ht]]);

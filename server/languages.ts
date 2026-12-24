@@ -13,6 +13,9 @@
  * and the rest carry on, exactly the way a batch treats one bad idea.
  */
 
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { VIDEO_DIR } from "./config.ts";
 import type { Script } from "./prompts.ts";
 import { render, type RenderRequest, type RenderResult } from "./render.ts";
 import { retell, sameLanguage } from "./retell.ts";
@@ -23,6 +26,29 @@ export interface SaidAlready {
   language: string;
   script: Script;
 }
+
+/**
+ * What is already made of a short, filled in as it is made.
+ *
+ * Handed in by runs.ts, which writes it down, so that a short taken up again
+ * starts from here instead of from nothing.
+ */
+export interface Kept {
+  /** A batch's own script for the idea, once it is written. */
+  script?: Script;
+  /** The script in each language, as it was rendered. */
+  scripts: Record<string, Script>;
+  /** Whose spoken lines are whose. One a language, because a line spoken again replaces the last. */
+  projects: Record<string, string>;
+  /** Each scene's picture, by name. */
+  shots: (string | undefined | null)[];
+  /** The videos that are finished, by language. */
+  made: Record<string, RenderResult>;
+}
+
+/** Finished, and not deleted from the library since. */
+export const stillThere = (video: RenderResult | undefined) =>
+  !!video?.file && existsSync(path.join(VIDEO_DIR, video.file));
 
 /** Past this it is an afternoon of rendering and almost certainly a slip. */
 export const MOST_LANGUAGES = 6;
@@ -85,6 +111,7 @@ export async function renderLanguages(
   signal?: AbortSignal,
   step: (data: unknown) => void = () => {},
   part: (index: number, total: number) => void = () => {},
+  kept?: Kept & { save: () => Promise<void> },
 ): Promise<LanguageSet> {
   const spokenIn = request.language?.trim() || "English";
   const languages = pickLanguages(request.languages, spokenIn);
@@ -98,6 +125,23 @@ export async function renderLanguages(
   // The pictures, once the first language has drawn them. Handed to every
   // language after it, so they are drawn once however many are asked for.
   let shared: (string | undefined)[] | undefined = request.images;
+  if (kept?.shots.some(Boolean)) {
+    // One at a time, so a picture that has gone is one picture to draw again.
+    shared = await Promise.all(
+      Array.from(kept.shots, (name) =>
+        scenes.resolve([name ?? undefined]).then(([file]) => file, () => undefined),
+      ),
+    );
+  }
+  const heard = (data: unknown) => {
+    const shot = data as Partial<scenes.SceneShot>;
+    // Not a plain field drawn because a picture failed: that is worth another try.
+    if (kept && typeof shot.index === "number" && shot.name && shot.source !== "gradient") {
+      kept.shots[shot.index] = shot.name;
+      void kept.save().catch(() => undefined);
+    }
+    step(data);
+  };
 
   for (const [index, name] of languages.entries()) {
     if (signal?.aborted) throw new Error("Cancelled.");
@@ -108,6 +152,13 @@ export async function renderLanguages(
       step({ language: { index, total: languages.length, name, state, ...over }, video });
 
     try {
+      const before = kept?.made[name];
+      if (before && stillThere(before)) {
+        videos.push(before);
+        log(`  the ${name} video is already made`);
+        tell("done", {}, before);
+        continue;
+      }
       if (!only) log(`── ${index + 1} of ${languages.length}: ${name}`);
       tell("saying");
       /*
@@ -122,7 +173,13 @@ export async function renderLanguages(
       const held = request.scripts?.find((one) => sameLanguage(one.language, name));
       const script = held
         ? (log(`Using the ${name} script from the page`), held.script)
-        : await retell(request.script, spokenIn, name, log);
+        : (kept?.scripts[name] ?? (await retell(request.script, spokenIn, name, log)));
+      if (kept) {
+        kept.scripts[name] = script;
+        kept.projects[name] ??= request.project ?? scenes.newProject();
+        await kept.save();
+        if (signal?.aborted) throw new Error("Cancelled.");
+      }
       tell("rendering");
 
       const made = await render(
@@ -131,6 +188,7 @@ export async function renderLanguages(
           script,
           language: name,
           images: shared,
+          project: kept?.projects[name] ?? request.project,
           // What ties this short's languages together on disk, so opening
           // one of them later finds the rest. Only when there are others.
           set: only ? undefined : id,
@@ -141,9 +199,13 @@ export async function renderLanguages(
         only ? id : `${id}-${index + 1}`,
         log,
         signal,
-        step,
+        heard,
       );
       videos.push(made);
+      if (kept) {
+        kept.made[name] = made;
+        await kept.save();
+      }
       tell("done", {}, made);
 
       // What it drew, for the languages after it. Names on the way out,
