@@ -68,18 +68,22 @@ import { firstShape, shapesOf, SIZE, turnWide, type Shape } from "./cartoonShape
 import { canRevoice } from "./cartoonRevoice.ts";
 import { canDrawWide, wideToo } from "./cartoonWide.ts";
 import { addLook, findCast, readLook } from "./castStore.ts";
-import { bringStand, names, readPromo, standRules, type Promo } from "./cartoonPromo.ts";
+import { readTypes, wantsLaughs, withTypes, type ScriptType } from "./scriptType.ts";
+import { bringStand, joinPrompt, names, promoRules, promoTold, readPromo, standRules, type Promo } from "./cartoonPromo.ts";
 import { animateCutout, LONGEST_CUTOUT, planFile, tidyUp } from "./cutout.ts";
 import { LESSON_START, lessonBrief, lessonPrompt, look3dOf, setUp3d, type Look3d } from "./explain3d.ts";
-import { drawLook, PU_MAO, styleOf, type Look, type Style } from "./cutoutLook.ts";
+import { hearVoice, LIPS_3D, STORY_START, storyBrief, type Hero } from "./cartoon3d.ts";
+import { previewCharacter } from "./cartoonPreview.ts";
+import { lookFile } from "./look3d.ts";
+import { drawLook, from3dKit, PU_MAO, styleOf, type Look, type Style } from "./cutoutLook.ts";
 import type { Person as Planned, Plan } from "./cutoutPlan.ts";
 import {
-  AS_DRAWN, bothNames, bringHero, DEFAULT_CHARACTER, formulaOf, keepHero, lookFor, lookRules, skillLookRules,
+  AS_DRAWN, bothNames, bringHero, DEFAULT_CHARACTER, formulaOf, keepHero, lookFor, lookIn, lookRules, skillLookRules,
   skillStoryRules, storyRules, type Formula,
 } from "./cartoonCast.ts";
 import { leastExchange, leastSpeakers, roomFor, sharpenPrompt, testPrompt } from "./cartoonFormulaTest.ts";
 import { heardLines, linesHeard } from "./cartoonHeard.ts";
-import { actingRules, saidLines, tagFor, speakingRules, castOf, longestExchange, withoutTags, type RoleVoices, playersFor, type Players } from "./cartoonRoles.ts";
+import { actingRules, saidLines, tagFor, speakingRules, castOf, longestExchange, withoutTags, type RoleVoices, playersFor, type People, type Players } from "./cartoonRoles.ts";
 import { readJson, writeJson } from "./dub.ts";
 import {
   drawnFrames,
@@ -259,8 +263,10 @@ export interface CartoonRequest {
   voice: CartoonVoice;
   /** A voice for each person who talks. Only the `test` formula has any. */
   voices?: RoleVoices;
-  /** A product or a service to promote in the story. Only the `test` formula does. See cartoonPromo.ts. */
+  /** A product or a service to promote in the story. A 3D explainer has none. See cartoonPromo.ts. */
   promo?: Promo;
+  /** Deep, easy, funny, science: any of them, or none for the formula as it is. See scriptType.ts. */
+  scriptTypes?: ScriptType[];
 }
 
 export interface CartoonResult {
@@ -333,9 +339,9 @@ const ScriptSchema = z.object({
 const clamp = (n: number | undefined, low: number, high: number, fallback: number) =>
   Math.min(high, Math.max(low, Math.round(Number.isFinite(n) ? (n as number) : fallback)));
 
-/** What this film promotes. Only the Test formula has room for it; see cartoonPromo.ts. */
+/** What this film promotes. Every formula has room for it, and a 3D explainer has no story to put it in; see cartoonPromo.ts. */
 export const promoOf = (request: CartoonRequest): Promo | undefined =>
-  formulaOf(request) === "test" && styleOf(request) !== "explain3d" ? readPromo(request.promo) : undefined;
+  styleOf(request) !== "explain3d" ? readPromo(request.promo) : undefined;
 
 /** The most seconds a film of this kind may be asked for. */
 export const longestFor = (request: { style?: unknown }) => (styleOf(request) === "cutout" ? LONGEST_CUTOUT : LONGEST);
@@ -378,8 +384,11 @@ export const settled = (request: CartoonRequest): CartoonRequest =>
     ? { ...request, character: undefined, appearance: undefined, cast: undefined }
     : withMain(request);
 
-/** What the script writer is asked. */
-export function scriptPrompt(asked: CartoonRequest, appearance: string, players: Players = {}): string {
+/** What the script writer is asked: the formula's own instructions, and the type of script when one was chosen. */
+export const scriptPrompt = (asked: CartoonRequest, appearance: string, players: Players = {}): string =>
+  withTypes(formulaPrompt(asked, appearance, players), asked.scriptTypes);
+
+function formulaPrompt(asked: CartoonRequest, appearance: string, players: Players): string {
   const request = settled(asked);
   const seconds = lengthOf(request);
   const target = Math.round(seconds * WORDS_PER_SECOND);
@@ -391,6 +400,7 @@ export function scriptPrompt(asked: CartoonRequest, appearance: string, players:
   if (formulaOf(request) === "own")
     return ownPrompt({
       own: request.own!,
+      promo: promoOf(request),
       idea: request.idea,
       seconds,
       target,
@@ -415,6 +425,7 @@ export function scriptPrompt(asked: CartoonRequest, appearance: string, players:
     });
   const khmer = isKhmer(spokenIn(request));
   const voiced = formulaOf(request) === "voiced" && talksIn(request);
+  const promo = promoOf(request);
   return [
     `Write the narration for a ${seconds}-second animated cartoon short.`,
     ``,
@@ -424,9 +435,11 @@ export function scriptPrompt(asked: CartoonRequest, appearance: string, players:
     `Shape it like this, in order:`,
     `1. Hook. One sentence, no setup: the surprising fact, stated flat.`,
     `2. Setting, one or two lines: when, where, who, and one concrete detail.`,
-    `3. Escalation, ${beats(seconds)}, each bigger than the last. Others doubt or mock. One exaggeration joke.`,
-    `4. The pivot: "But when…" or "You see," introducing the real mechanism, often through an everyday comparison.`,
-    `5. The twist. Short, ironic, and the last words of the film.`,
+    `3. Escalation, ${beats(storyOf(request))}, each bigger than the last. Others doubt or mock. One exaggeration joke.`,
+    // Before the pivot: between the explanation and the twist it would cut the joke in two.
+    ...(promo ? [`4. ${promoTold(promo)[0]}`, ...promoTold(promo).slice(1)] : []),
+    `${promo ? 5 : 4}. The pivot: "But when…" or "You see," introducing the real mechanism, often through an everyday comparison.`,
+    `${promo ? 6 : 5}. The twist. Short, ironic, and the last words of the film.`,
     ``,
     `Rules:`,
     `- Narration only. No stage directions, no speaker labels, no scene headings, nothing in brackets.`,
@@ -434,11 +447,12 @@ export function scriptPrompt(asked: CartoonRequest, appearance: string, players:
     `- Sentences of roughly eight to fifteen words. Contractions.${voiced && khmer ? "" : " Numbers written as words."}`,
     `- Never describe what the viewer can already see.`,
     `- Every sentence must be something that can be *shown*: a thing happening, with a cause and an effect.`,
-    `- The characters and the story are original. No real living people, no brands, no logos.`,
+    `- The characters and the story are original. No real living people, ${promo ? `and no brand but ${promo.name}` : "no brands, no logos"}.`,
     ...(formulaOf(request) === "skill"
       ? skillStoryRules()
       : storyRules(request.character ?? DEFAULT_CHARACTER, spokenIn(request), appearance)),
     ...(voiced ? voicedRules(request.character ?? DEFAULT_CHARACTER, spokenIn(request), request.voices!) : []),
+    ...(promo ? promoRules(promo, true) : []),
     ...(voiced && khmer
       ? [`- It has to fit: about ${roomFor(seconds).letters} Khmer characters without spaces at the very most, so drop a line before you go over.`]
       : []),
@@ -485,7 +499,8 @@ export async function writeScript(asked: CartoonRequest, log: Log = () => {}): P
   const seconds = lengthOf(request);
   const target = Math.round(seconds * WORDS_PER_SECOND);
 
-  log(`Writing a ${seconds}s script — about ${target} words.`);
+  const types = readTypes(request.scriptTypes);
+  log(`Writing a ${seconds}s script — about ${target} words${types.length ? `, ${types.join(" + ")}` : ""}.`);
   const appearance = await lookFor(request.appearance, request.cast);
   const people = peopleOf(request);
   const players = talksIn(request) ? await playersFor(request.voices, undefined, people) : {};
@@ -510,7 +525,7 @@ export async function writeScript(asked: CartoonRequest, log: Log = () => {}): P
   const voiced = (own && !narratedIn(request)) || picked.length > 0;
   const heard = (one: { script: string }) =>
     heardLines(toldPlainly(one.script, khmer, voiced), request.character ?? DEFAULT_CHARACTER, people);
-  const wanted =
+  const formed: z.ZodType<z.infer<typeof ScriptSchema>> =
     picked.length
       ? ScriptSchema.refine((one) => !/[[\]]/.test(one.script), {
           message: `no brackets: say who is speaking in the sentence itself`,
@@ -538,6 +553,12 @@ export async function writeScript(asked: CartoonRequest, log: Log = () => {}): P
       : styleOf(request) === "explain3d"
         ? ScriptSchema.refine(fits, { message: tooLong })
         : ScriptSchema;
+  // Where people talk by name it was asked of one of them above; anywhere else the storyteller may say it.
+  const wanted = !promo || formulaOf(request) === "test"
+    ? formed
+    : formed.refine((one) => names(one.script, promo), {
+        message: `the promotion is missing: the script must have the name "${promo.name}" in it exactly as it is written`,
+      });
   let got: z.infer<typeof ScriptSchema>;
   if (storyOf(request) > LONGEST) {
     // Minutes of writing: one small thing wrong is put right in the draft, not written again from nothing.
@@ -551,10 +572,17 @@ export async function writeScript(asked: CartoonRequest, log: Log = () => {}): P
           return draft;
         });
   } else got = await askJson(prompt, wanted, { timeoutMs });
-  if (formulaOf(request) === "test") {
+  if (formulaOf(request) === "test" && wantsLaughs(request.scriptTypes)) {
     log("  Going over the talk once more, to make it funnier.");
     // The draft is a whole script already, and losing it to a second go is no trade.
     got = await askJson(sharpenPrompt(prompt, got), wanted, { timeoutMs }).catch((e: Error) => {
+      log(`  Kept the first draft: ${e.message.slice(0, 120)}`);
+      return got;
+    });
+  }
+  if (promo) {
+    log(`  Going over it once more, to keep ${promo.name} a small part of the story.`);
+    got = await askJson(joinPrompt(prompt, got, promo), wanted, { timeoutMs }).catch((e: Error) => {
       log(`  Kept the first draft: ${e.message.slice(0, 120)}`);
       return got;
     });
@@ -835,6 +863,68 @@ export function briefFor3d(request: CartoonRequest, title: string, script: strin
   });
 }
 
+/**
+ * Somebody of a 3D cartoon, put in the film's folder as `web/<file>.ts`. One already there is kept.
+ *
+ * Anybody drawn for a 3D cartoon or a 2D animation is there at once. Somebody known only in words, or drawn as a painted
+ * cartoon, is designed first, which is one short question, and kept for the next film. False when that did not work.
+ */
+async function bringRound(work: string, file: string, appearance: string | undefined, cast: string | undefined, name: string | undefined, log: Log): Promise<boolean> {
+  const into = path.join(work, "web", `${file}.ts`);
+  if (existsSync(into)) return true;
+  const words = await lookFor(appearance, cast);
+  if (!words) return false;
+  let look = await readLook(cast);
+  if (!look && words !== AS_DRAWN) {
+    try {
+      look = await readLook((await previewCharacter({ character: name, appearance: words, style: "toon3d" })).id);
+    } catch (e) {
+      log(`  ${name || "Somebody"} could not be drawn beforehand: ${(e as Error).message.slice(0, 160)}`);
+    }
+  }
+  if (!look) return false;
+  await writeFile(into, lookFile(look));
+  return true;
+}
+
+/** The others who were picked from the list. One who cannot be brought is designed for the story instead. */
+async function roundPlayers(work: string, request: CartoonRequest, people: People, log: Log): Promise<Players> {
+  const picked = await playersFor(request.voices, undefined, people);
+  for (const [role, one] of Object.entries(picked)) {
+    if (!one) continue;
+    const cast = request.voices?.[role]?.cast;
+    if (cast === "usual") one.code.line = `import { PU_MAO } from "./stage";`;
+    else if (!(await bringRound(work, `cast_${role}`, undefined, cast, one.name, log))) delete picked[role];
+  }
+  return picked;
+}
+
+/** The same for a 3D cartoon. See cartoon3d.ts. */
+export function briefForStory(
+  request: CartoonRequest, title: string, script: string, seconds: number, frames: number, quiet: number, outName: string,
+  drawn = false, players: Players = {}, lines: string[] = [],
+): string {
+  const shape = firstShape(request.shapes);
+  const character = request.character ?? DEFAULT_CHARACTER, people = peopleOf(request), promo = promoOf(request);
+  const hero: Hero | undefined = formulaOf(request) === "skill" ? undefined : { name: bothNames(character), look: lookIn(request.appearance), drawn };
+  return storyBrief({
+    title, idea: request.idea, script, seconds, frames, quiet, outName, shape, hero,
+    others: [...new Set(Object.values(players).flatMap((one) => (one ? [one.code.constant] : [])))],
+    speaking: narratedIn(request) && withoutTags(script) === script
+      ? [...actingRules(character, spokenIn(request), players, people), `- Give each of them \`tells\` with the times of their own words, and their mouth moves then.`, ``]
+      : talksIn(request)
+        ? [...speakingRules(character, spokenIn(request), request.voices, players, people, plainIn(request, script), LIPS_3D), ``]
+        : [],
+    extra: [
+      ...(formulaOf(request) === "own" ? ownLookRules(request.own!, tagFor("main", character, spokenIn(request))) : []),
+      ...(promo ? standRules(promo, lines) : []),
+    ],
+    shapeNotes: shapeRules(request.shapes),
+    captions: request.captions === false ? [`- No captions, and none of the narration written in the picture.`] : captionRules(request.captionsAt ?? "bottom", shape),
+    ending: [...endingRules(frames, quiet).map((line) => line.replace(' This wins over "no outro" in `STYLE_BIBLE.md`.', "")), ...coverRules(shape)],
+  });
+}
+
 /** ffmpeg filter arguments treat ':' and '\\' as syntax, even inside a path. */
 const filterPath = (file: string) =>
   file.replace(/\\/g, "\\\\").replace(/:/g, "\\:").replace(/'/g, "\\'");
@@ -1032,10 +1122,9 @@ export function animationPrompt(
       ]
     : [];
 
-  const lesson = styleOf(state.request) === "explain3d";
   return [
-    ...(lesson
-      ? LESSON_START
+    ...(from3dKit(state.request)
+      ? styleOf(state.request) === "toon3d" ? STORY_START : LESSON_START
       : [
           `Use the cartoon-audio-short skill to animate the voiceover in this folder.`,
           ``,
@@ -1102,18 +1191,22 @@ async function animate(
 
   log("");
   const lesson = styleOf(request) === "explain3d";
-  if (lesson) await setUp3d(work, look3dOf(request), firstShape(request.shapes), log);
+  const round = styleOf(request) === "toon3d";
+  // Heard before the page is put together, which reads it.
+  if (round && !existsSync(path.join(work, "work", "voice.json"))) await hearVoice(said.file, work);
+  if (lesson || round) await setUp3d(work, round ? "story" : look3dOf(request), firstShape(request.shapes), log);
   else await setUpKit(work, firstShape(request.shapes), log);
   // A folder set up before there were covers has not got this.
   await cp(path.join(CARTOON_KIT, "tools", "cover.sh"), path.join(work, "tools", "cover.sh"));
-  const drawnBefore = await bringHero(work, request.appearance, request.cast);
+  const drawnBefore = round ? await bringRound(work, "hero", request.appearance, request.cast, request.character, log) : await bringHero(work, request.appearance, request.cast);
   // A film being carried on still has its drawing when the list no longer does.
   const appearance = (await lookFor(request.appearance, request.cast)) || (drawnBefore ? AS_DRAWN : "");
   const promo = promoOf(request);
+  if (promo && round) await mkdir(path.join(work, "web", "assets"), { recursive: true });
   if (promo) log((await bringStand(work, promo)) ? `The banner of ${promo.name} is ready to stand in the scene.` : `The banner of ${promo.name} has its name on it, and no picture.`);
   if (drawnBefore) log("Using the same drawing of the main character as before.");
   const people = peopleOf(request);
-  const players = talksIn(request) ? await playersFor(request.voices, work, people) : {};
+  const players = !talksIn(request) ? {} : round ? await roundPlayers(work, request, people, log) : await playersFor(request.voices, work, people);
   const played = Object.keys(players).map((who) => people.find((one) => one.key === who)?.other ?? who);
   if (played.length) log(`Using your own drawings for the ${played.join(" and the ")}.`);
   const quiet = Math.round(quietAfter(said.seconds, said.phrases.at(-1)?.end ?? said.seconds) * 30);
@@ -1121,6 +1214,8 @@ async function animate(
     path.join(work, "BRIEF.md"),
     lesson
       ? briefFor3d(request, state.title, state.script, state.seconds, frames, quiet, outName)
+      : round
+      ? briefForStory({ ...request, appearance }, state.title, state.script, state.seconds, frames, quiet, outName, drawnBefore, players, said.phrases.map((one) => one.text))
       : brief({ ...request, appearance }, state.title, state.script, state.seconds, frames, outName, drawnBefore, players, quiet, said.phrases.map((one) => one.text)),
   );
 
@@ -1147,8 +1242,8 @@ async function animate(
     resume: inSession,
     setting: {
       ...cartoonSetting(request),
-      // An explainer is drawn on the graphics chip: seconds, where the processor takes most of an hour.
-      ...(lesson ? { DRAW_ON: "gpu" } : {}),
+      // A 3D film is drawn on the graphics chip: seconds, where the processor takes most of an hour.
+      ...(lesson || round ? { DRAW_ON: "gpu" } : {}),
       // tools/render.mjs skips a frame whose jpeg is already on disk when
       // this is set. On a first run it changes nothing — frames/ is empty —
       // and on a resumed one it is the whole saving.
@@ -1366,7 +1461,7 @@ async function collect(
   await ensureCaptions(work, found, request, log, signal);
   // The first film to draw a described character sets how they look from now
   // on. Never worth losing a finished film over.
-  if (await keepHero(work, request.appearance, request.character, request.cast).catch(() => false))
+  if (styleOf(request) !== "toon3d" && await keepHero(work, request.appearance, request.character, request.cast).catch(() => false))
     log("Kept the main character's drawing, so the next film with this appearance matches.");
 
   await rename(found, path.join(CARTOON_DIR, outName));
@@ -1510,6 +1605,7 @@ async function finish(
           setting: cartoonSetting(request),
           redraw: styleOf(request) === "cutout",
           lesson: styleOf(request) === "explain3d",
+          lips: styleOf(request) === "toon3d",
           keep: promoOf(request)?.name,
         },
         log,
@@ -1682,6 +1778,8 @@ async function makeCartoon(
       `${extras.length + 1} languages: ${[spoken, ...extras].join(", ")}. ` +
         (styleOf(request) === "cutout"
           ? `It is planned once, in ${spoken}, and drawn for each.`
+          : styleOf(request) === "toon3d"
+          ? `It is built once, in ${spoken}, and drawn again for each, so that the lips fit.`
           : `The cartoon is drawn once, in ${spoken}, and the rest are spoken over it.`),
     );
   }

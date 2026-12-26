@@ -65,8 +65,12 @@ def deep(dur, rest):
     return out
 
 
+# "deep" is for a sad or frightening story; "" is the look's own.
+MOOD = ""
+
+
 def score(dur, rest, look):
-    return fades((deep if look == "inside" else bright)(dur, rest)[:, : ns(dur)], 0.02, 0.6)
+    return fades((deep if MOOD == "deep" or (look == "inside" and not MOOD) else bright)(dur, rest)[:, : ns(dur)], 0.02, 0.6)
 
 
 def effects(cues, phrases, dur):

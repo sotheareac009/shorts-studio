@@ -187,6 +187,7 @@ async function again(film: Film, drawn: Film, ask: RevoiceAsk, log: Log, signal?
       setting: cartoonSetting(request),
       redraw: flat,
       lesson: styleOf(film) === "explain3d",
+      lips: styleOf(film) === "toon3d",
       again: { lines: mine.phrases.map((one) => one.text), into, signs: existsSync(signs) },
     },
     log,

@@ -15,6 +15,7 @@ import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promise
 import path from "node:path";
 import { z } from "zod";
 import { formulaOf, lookFor, lookIn, nameIn, type Formula } from "./cartoonCast.ts";
+import { promoRules, promoTold, type Promo } from "./cartoonPromo.ts";
 import { peopleRules, tagFor, tellerOf, USUAL_PEOPLE, type People, type Players, type Role, type RoleVoices } from "./cartoonRoles.ts";
 import { roomFor } from "./cartoonFormulaTest.ts";
 import type { CartoonVoice } from "./cartoonVoice.ts";
@@ -450,8 +451,10 @@ export function ownPrompt(ask: {
   appearance: string;
   voices?: RoleVoices;
   players?: Players;
+  /** Something to promote inside the story. */
+  promo?: Promo;
 }): string {
-  const { own, idea, seconds, target, language, character, appearance, voices, players } = ask;
+  const { own, idea, seconds, target, language, character, appearance, voices, players, promo } = ask;
   const khmer = isKhmer(language);
   const people = peopleOf({ formula: "own", own });
   const main = nameIn(character, language);
@@ -470,6 +473,7 @@ export function ownPrompt(ask: {
     `<formula>`,
     own.story,
     `</formula>`,
+    ...(promo ? [``, `One step is added to it, just before its ending:`, ...promoTold(promo)] : []),
     ``,
     `The people in it. The brackets are only for this list: in the script, write the name without them:`,
     ...peopleRules(character, language, voiced ? voices : {}, players, people),
@@ -495,7 +499,8 @@ export function ownPrompt(ask: {
     `- No choppy fragments: join short pieces with connecting words, but keep a sentence short enough for one breath.`,
     `- Vary how people are led in: laughing, whispering, turning round, cutting in. Not the same words every time.`,
     `- Something happens while they talk, so that every line can be *shown*. Nobody explains the joke.`,
-    `- The story is original. No real living people, no brands, no logos. Nothing graphic and nothing political.`,
+    `- The story is original. No real living people, ${promo ? `and no brand but ${promo.name}` : "no brands, no logos"}. Nothing graphic and nothing political.`,
+    ...(promo ? [...promoRules(promo, true), ``] : []),
     ...(khmer ? KHMER_TOLD : [`- Write it in plain spoken ${language}, with no ${voiced ? "" : "quotation marks, "}colons, dashes or ellipses.`]),
     `- It has to fit ${seconds} seconds: about ${target} words at the very most` +
       `${khmer ? `, and about ${roomFor(seconds).letters} Khmer characters without spaces` : ""}. When it is too long, cut a turn; never cut the`,

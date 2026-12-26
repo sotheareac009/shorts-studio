@@ -36,6 +36,7 @@ import path from "node:path";
 import { z } from "zod";
 import { drawFrames, makeSound, planFile, tidyUp, translateSigns } from "./cutout.ts";
 import { CARTOON_DIR, CARTOON_KIT } from "./config.ts";
+import { hearVoice } from "./cartoon3d.ts";
 import { drawAgain, translateWords } from "./explain3d.ts";
 import type { CaptionPosition } from "./captions.ts";
 import type { Shape } from "./cartoonShape.ts";
@@ -477,6 +478,8 @@ export interface AnotherLanguage {
   redraw?: boolean;
   /** A 3D explainer: when its picture has words in it, another language is drawn again with them translated. */
   lesson?: boolean;
+  /** A 3D cartoon: always drawn again, because its people's lips follow the voice. */
+  lips?: boolean;
   /** The name of what the film promotes, kept as it is. */
   keep?: string;
   /** The words it has already, for another voice and not another language: nothing is translated. */
@@ -586,10 +589,11 @@ export async function makeInLanguage(
     await makeSound({ plan, timing, voice: said.file, into: here, python: await pickPython(), setting: ask.setting ?? {}, log, signal });
     return encoded(1, 1);
   }
-  const translated = ask.lesson && (ask.again
+  const translated = (ask.lesson || ask.lips) && (ask.again
     ? ask.again.signs
     : await translateWords(work, here, ask.spokenIn, language, ask.was.map((one, i) => ({ was: one.text, now: lines[i] })), log));
-  if (translated) {
+  if (ask.lips) await hearVoice(said.file, here);
+  if (translated || ask.lips) {
     const page = path.join(here, "page");
     await rm(page, { recursive: true, force: true });
     const drawn = await drawAgain({ work, from: here, page, shape: ask.shape ?? "tall", log, signal });

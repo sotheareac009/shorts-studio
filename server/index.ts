@@ -45,6 +45,7 @@ import { checkShortIdeas, shortIdeasMade, thinkOfShorts, type ShortIdeasAsk } fr
 import { castList, castMatches, removeCast, renameCast, searchCast } from "./castStore.ts";
 import { DEFAULT_CHARACTER } from "./cartoonCast.ts";
 import { keepPicture } from "./cartoonPromo.ts";
+import { SCRIPT_TYPES } from "./scriptType.ts";
 import { styleOf } from "./cutoutLook.ts";
 import * as waitingOnTheLimit from "./cartoonWatch.ts";
 import { narrate, type VoiceRequest } from "./explainer/voice.ts";
@@ -948,6 +949,9 @@ app.get("/api/cartoons/made", async (request) => ({
   ideas: await cartoons.ideasMade(styleOf(request.query as { style?: string })),
 }));
 
+/** The types of script there are. The page asks, because an engine from before them would ignore the choice. */
+app.get("/api/cartoon/script-types", async () => ({ types: SCRIPT_TYPES }));
+
 /** The script on its own, so it can be read and edited before anything is spoken. */
 app.post("/api/cartoon/script", async (request, reply) => {
   const sent = request.body as cartoons.CartoonRequest;
@@ -1066,7 +1070,8 @@ app.get("/api/cast", async (request) => {
 
 app.get("/api/cast/:id/image", async (request, reply) => {
   const { id } = request.params as { id: string };
-  const usual = styleOf(request.query as { style?: string }) === "cutout" ? cartoonPreview.usualFlatFrame : cartoonPreview.usualFrame;
+  const style = styleOf(request.query as { style?: string });
+  const usual = style === "cutout" ? cartoonPreview.usualFlatFrame : style === "toon3d" ? cartoonPreview.usualRoundFrame : cartoonPreview.usualFrame;
   const frame = id === "usual" ? await usual() : await cartoonPreview.castFrame(id).catch(() => null);
   if (!frame) return reply.code(404).send({ error: "There is no picture of that character." });
   return reply.type("image/png").header("cache-control", "no-cache").send(frame);

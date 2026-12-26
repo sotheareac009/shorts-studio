@@ -17,8 +17,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { chromium } from "playwright";
 import { bothNames, DEFAULT_CHARACTER, lookIn } from "./cartoonCast.ts";
-import { addCast, addLook, type CastEntry, findCast, noteCast, readEntry, readFrame, readHero, readLook, saveFrame } from "./castStore.ts";
+import { addCast, addLook, type CastEntry, findCast, isRound, noteCast, readEntry, readFrame, readHero, readLook, saveFrame } from "./castStore.ts";
 import { DesignSchema, drawLook, lookPrompt, PU_MAO, styleOf, type Style } from "./cutoutLook.ts";
+import { drawLook3d, PU_MAO_3D } from "./look3d.ts";
 import { picturesIn } from "./cartoonOwn.ts";
 import { CARTOON_KIT } from "./config.ts";
 import { askJson, askText, LlmError, type Picture } from "./llm.ts";
@@ -256,6 +257,17 @@ export async function drawHero(hero: string | null): Promise<string> {
   }
 }
 
+let usualRound: Promise<Buffer> | undefined;
+/** The same man as he is in 3D cartoons. */
+export const usualRoundFrame = (): Promise<Buffer> =>
+  (usualRound ??= drawLook3d(PU_MAO_3D).then(
+    (image) => Buffer.from(image.slice(image.indexOf(",") + 1), "base64"),
+    (e: Error) => {
+      usualRound = undefined;
+      throw e;
+    },
+  ));
+
 let usualFlat: Promise<Buffer> | undefined;
 /** The same man as he is in 2D animations. */
 export const usualFlatFrame = (): Promise<Buffer> =>
@@ -283,7 +295,7 @@ export async function castFrame(id: string): Promise<Buffer | null> {
   const kept = await readFrame(id);
   if (kept || !(await readEntry(id))) return kept;
   const look = await readLook(id);
-  await saveFrame(id, look ? await drawLook(look) : await drawHero(await readHero(id)));
+  await saveFrame(id, look ? await (isRound(id) ? drawLook3d : drawLook)(look) : await drawHero(await readHero(id)));
   return readFrame(id);
 }
 
@@ -298,23 +310,25 @@ export async function previewCharacter(ask: PreviewRequest): Promise<CharacterPr
     image,
   });
   const pictures = pictureIn(ask);
-  const flat = styleOf(ask) === "cutout";
+  const style = styleOf(ask);
+  // Both of these are made of choices; a cartoon's people are made of code.
+  const own = style === "cutout" ? { draw: drawLook, usual: PU_MAO } : style === "toon3d" ? { draw: drawLook3d, usual: PU_MAO_3D } : undefined;
   const known = ask.again || pictures.length ? null : await findCast(look, ask.cast, styleOf(ask));
   if (known) {
     const kept = await readLook(known.id);
-    const image = kept ? await drawLook(kept) : await drawHero(await readHero(known.id));
+    const image = kept ? await (isRound(known.id) ? drawLook3d : drawLook)(kept) : await drawHero(await readHero(known.id));
     await saveFrame(known.id, image);
     // A drawing made before it had a name takes the first one it is given.
     return answer(image, !known.name && typed ? await noteCast({ ...known, name: typed.slice(0, 80) }) : known);
   }
-  if (!look && !pictures.length) return answer(flat ? await drawLook(PU_MAO) : await drawHero(null));
-  if (flat) {
-    const got = await askJson(lookPrompt(name, look, pictures.length > 0), DesignSchema, { timeoutMs: 3 * 60_000, pictures });
+  if (!look && !pictures.length) return answer(own ? await own.draw(own.usual) : await drawHero(null));
+  if (own) {
+    const got = await askJson(lookPrompt(name, look, pictures.length > 0, style === "toon3d"), DesignSchema, { timeoutMs: 3 * 60_000, pictures });
     const seen = pictures.length ? lookIn(got.seen) || look : look;
     if (/^\W*NOBODY\b/.test(seen)) throw new Error("I can't find anybody in that picture. Try one where the character is easy to see.");
     if (!seen) throw new Error("The character could not be read from that picture. Try again, or use another one.");
-    const image = await drawLook(got.look);
-    return answer(image, await addLook(got.look, { name: typed, appearance: seen }, image));
+    const image = await own.draw(got.look);
+    return answer(image, await addLook(got.look, { name: typed, appearance: seen }, image, style));
   }
 
   const prompt = await designPrompt(name, look, pictures.length > 0);

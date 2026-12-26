@@ -97,7 +97,7 @@ const run = (cmd: string, args: string[], cwd?: string) =>
   });
 
 /** The page, the renderer and the sounds, in the job's own folder. Left alone when it is there: that is somebody's work. */
-export async function setUp3d(work: string, look: Look3d, shape: Shape, log: Log): Promise<void> {
+export async function setUp3d(work: string, look: Look3d | "story", shape: Shape, log: Log): Promise<void> {
   if (existsSync(path.join(work, "package.json")) && existsSync(path.join(work, "web", "main.ts"))) {
     log("The render engine is already set up in this folder.");
     return;
@@ -160,7 +160,8 @@ export async function drawAgain({ work, from, page, shape, log, signal }: { work
     await cp(path.join(CARTOON_KIT, "tools"), path.join(page, "tools"), { recursive: true });
     await cp(path.join(work, "package.json"), path.join(page, "package.json"));
     await symlink(path.join(CARTOON_KIT, "node_modules"), path.join(page, "node_modules"));
-    for (const name of ["phrases.json", "words.json"]) await cp(path.join(from, "work", name), path.join(page, "work", name));
+    await writeFile(path.join(page, "work", "words.json"), "{}");
+    for (const name of ["phrases.json", "words.json", "voice.json"]) if (existsSync(path.join(from, "work", name))) await cp(path.join(from, "work", name), path.join(page, "work", name));
     if (shape === "wide") await turnWide(path.join(page, "web"));
     await run("npm", ["run", "-s", "bundle"], page);
   }

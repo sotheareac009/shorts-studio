@@ -99,6 +99,8 @@ export const PICTURE_DIR = path.join(ROOT, "data", "pictures");
 export const CAST_DIR = path.join(ROOT, "data", "cast");
 /** The same for 2D animations, whose people are drawn another way. */
 export const CUTOUT_CAST_DIR = path.join(ROOT, "data", "cast-2d");
+/** The same for 3D cartoons. */
+export const ROUND_CAST_DIR = path.join(ROOT, "data", "cast-3d");
 /** Pictures of what a cartoon promotes, for its banner. See cartoonPromo.ts. */
 export const PROMO_DIR = path.join(ROOT, "data", "promo");
 /** The story formulas somebody wrote. See cartoonOwn.ts. */

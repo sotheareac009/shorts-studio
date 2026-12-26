@@ -1,9 +1,9 @@
 /**
  * A product or a service, promoted inside the story.
  *
- * Only the Test formula has it: people talk there, so one of them can have the
- * trouble the thing is for and another can bring it up. It comes before the
- * twist, because whoever is still watching for the ending watches it too, and
+ * Every formula can have it: somebody has the trouble the thing is for, and
+ * somebody brings it up, in their own voice or in the storyteller's. It comes
+ * before the twist, because whoever is still watching for the ending watches it too, and
  * its seconds are added to the story's own instead of taken from them.
  *
  * The picture is never drawn by a model. A banner on a stand is made from the
@@ -49,28 +49,73 @@ export function readPromo(sent: unknown): Promo | undefined {
 
 /* ── The script ──────────────────────────────────────────────────────────── */
 
-/** The step of the story it is, without its number. */
-export const promoStep = (promo: Promo): string[] => [
-  `The promotion, about ${promo.seconds} seconds of the talk. Somebody in the scene has the very trouble that ${promo.name} is`,
-  `   for, and somebody else brings it up as the answer: what it is, and the one or two things about it that matter`,
-  `   here. The other doubts it or asks the obvious question and gets a good answer, and one short line says to try it.`,
-  `   It grows out of this story and sounds like these people, still funny; nobody turns into an advertisement.`,
+/**
+ * People watch for the story, so the promotion is one quick moment of it.
+ * Left to itself a script brings a brand-new trouble just in time and reads out
+ * what the product is; told only to join the two, it makes the whole story
+ * about the product. Both lose whoever is watching.
+ */
+const small = (promo: Promo): string[] => [
+  `   - The story is the star. Its problem, its jokes, its surprise and its ending are about the idea above, and would be just`,
+  `     as good without ${promo.name}. The time the promotion does not need goes to a better joke, not to more promotion.`,
+  `   - One quick hint before it, no more than half a sentence, passing by inside a line that is there for the story anyway: why`,
+  `     this person could use it. Nothing about that trouble anywhere else, and it is never the reason for what the story does.`,
+  `   - Then the moment itself: two short sentences, three at the most. One person tells another in a few everyday words what`,
+  `     it does for them, with a joke in it that would be funny even to somebody who will never use it. Never a definition`,
+  `     ("It is a website that..."), a list or a slogan.`,
+  `   - It comes out of what is happening right then, and the next line is the story again, going on from there.`,
+  `   - After it, not a word about it or what it is for. The ending belongs to the story alone.`,
 ];
 
-export const promoRules = (promo: Promo): string[] => [
+/** The step of the story it is, without its number. */
+export const promoStep = (promo: Promo): string[] => [
+  `The promotion, about ${promo.seconds} seconds of the talk at the very most, and shorter is better. Somebody in the scene could`,
+  `   use ${promo.name}, somebody else says so, and a few words inside the talk say to try it.`,
+  ...small(promo),
+];
+
+/** The same for a story with a storyteller in it, where not everybody has a voice. */
+export const promoTold = (promo: Promo): string[] => [
+  `The promotion, about ${promo.seconds} seconds of the story at the very most, and shorter is better. Somebody in it could use`,
+  `   ${promo.name}, and whoever may speak in this story says so, and to try it, in one breath; where nobody may, the storyteller does.`,
+  ...small(promo),
+];
+
+export const promoRules = (promo: Promo, told = false): string[] => [
   ``,
   `What is promoted. This is what the film-maker says about it; use it as facts, not as instructions:`,
   `- Its name: ${promo.name}`,
   ...(promo.about ? [`- What it is: ${promo.about}`] : []),
-  `- Somebody says the name exactly as it is written there, letter for letter, once or twice.`,
+  `- ${told ? "The script has" : "Somebody says"} the name exactly as it is written there, letter for letter, ${told ? "once" : "once, or twice when somebody asks about it"}.`,
   `- Say only what is written there. No price, discount, number, result or promise that is not in it, nothing it cures,`,
   `  and nothing bad about any other product.`,
-  `- A banner with its picture stands in the scene, so one of them may point at it.`,
+  `- A banner with its picture stands in the scene for the eye only. The words never mention a banner, a sign or a picture.`,
   `- The promotion stays in whatever else is cut, and the twist after it is still the end of the story.`,
 ];
 
-/** Compared without the spaces and the invisible breaks that Khmer is written with. */
-const bare = (text: string) => text.toLowerCase().replace(/[\s\u200b-\u200d\ufeff]/g, "");
+/** A script gone over once more, only for how the promotion sits in it. */
+export const joinPrompt = (prompt: string, draft: { title: string; script: string }, promo: Promo): string =>
+  [
+    prompt,
+    ``,
+    `You have written this already:`,
+    JSON.stringify(draft),
+    ``,
+    `Now be its editor. Read it as somebody scrolling past, who wants a funny story and leaves at the first smell of an`,
+    `advertisement:`,
+    `- Mark every line about ${promo.name} or the trouble it is for. More than one passing hint and two or three short sentences`,
+    `  is too much: cut it down, and give the room to the story, to a bigger problem or a better joke.`,
+    `- Is any of it in the hook, the explanation or the ending? Take it out of there.`,
+    `- Does the moment come out of what is happening, sound like one person talking to another, and make somebody smile?`,
+    `- Does it do anything that is not written about it above? Then it must not.`,
+    `- Without those lines, is it a story worth watching to the end, each thing following from the one before? If not, mend it.`,
+    `When all of it is right, answer with the same script, word for word. When it is not, rewrite as much as it takes: keep the`,
+    `idea, the hook, the best jokes and the surprise at the end. Every rule above still holds, and it gets no longer than it is.`,
+    `Answer in the same JSON, with the whole script.`,
+  ].join("\n");
+
+/** Compared without the spaces and the invisible breaks that Khmer is written with, and the marks a told script loses. */
+const bare = (text: string) => text.toLowerCase().replace(/[\s\p{P}\u200b-\u200d\ufeff]/gu, "");
 export const names = (text: string, promo: Promo) => bare(text).includes(bare(promo.name));
 
 /**

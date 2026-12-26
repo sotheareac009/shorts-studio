@@ -23,7 +23,7 @@ import { canTurn, SIZE, turnWide } from "./cartoonShape.ts";
 import { FPS, writeCaptions, type Timed } from "./cartoonVoice.ts";
 import { CARTOON_DIR, CARTOON_KIT, FONT_DIR } from "./config.ts";
 import { canRedraw, drawFrames, planFile } from "./cutout.ts";
-import { styleOf } from "./cutoutLook.ts";
+import { from3dKit, styleOf } from "./cutoutLook.ts";
 import { drawAgain } from "./explain3d.ts";
 import { deliver, wasMade } from "./deliver.ts";
 import { readJson, writeJson } from "./dub.ts";
@@ -103,7 +103,7 @@ async function setUp(work: string, wide: string): Promise<void> {
   if (existsSync(path.join(work, "work", "phrases.json"))) {
     await mkdir(path.join(making, "work"));
     await cp(path.join(work, "work", "phrases.json"), path.join(making, "work", "phrases.json"));
-    if (existsSync(path.join(work, "work", "words.json"))) await cp(path.join(work, "work", "words.json"), path.join(making, "work", "words.json"));
+    for (const name of ["words.json", "voice.json"]) if (existsSync(path.join(work, "work", name))) await cp(path.join(work, "work", name), path.join(making, "work", name));
   }
   await turnWide(path.join(making, "web"));
   await run(path.join(CARTOON_KIT, "node_modules", ".bin", "esbuild"), [
@@ -198,8 +198,9 @@ export async function makeWide(id: string, log: Log = () => {}, signal?: AbortSi
     if (versions.every((one) => made.has(one.id))) await rm(wide, { recursive: true, force: true });
     return all();
   }
-  // A 3D explainer in another language has its own words in the picture, so its wide one is drawn for itself.
-  const own = styleOf(film) === "explain3d" ? todo.filter((one) => existsSync(path.join(cutOf(work, id, one.id), "work", "words.json")) && cutOf(work, id, one.id) !== work) : [];
+  // A 3D film in another language has its own words in the picture, or lips that follow its own voice, so its wide one is drawn for itself.
+  const has = styleOf(film) === "toon3d" ? "phrases.json" : "words.json";
+  const own = from3dKit(film) ? todo.filter((one) => existsSync(path.join(cutOf(work, id, one.id), "work", has)) && cutOf(work, id, one.id) !== work) : [];
   const drawOwn = async () => {
     for (const one of own) {
       const page = path.join(wide, `${one.id}-page`);

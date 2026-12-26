@@ -366,11 +366,20 @@ export function actingRules(
   ];
 }
 
+const MOUTHS = [
+  `- While somebody's line plays, they are on screen with their face clear, and they are the one talking:`,
+  `  from \`start\` for \`spoken\` seconds, change their mouth every three or four frames between an open and a`,
+  `  closed expression that suit the line (\`grin\` and \`smile_closed\`, \`shock\` and \`stern\`), with a small nod`,
+  `  or a hand. The mouth closes when the line ends.`,
+];
+
 /** What the animator is told about a film whose people speak. */
 export function speakingRules(
   character: string, language: string, voices: RoleVoices = {}, players: Players = {}, people: People = USUAL_PEOPLE,
   /** The script is plain narration, with nobody's name in brackets. */
   plain = false,
+  /** How a mouth is made to talk, where the kit does it in another way. */
+  mouths: string[] = MOUTHS,
 ): string[] {
   const keys = ["main", ...people.map((one) => one.key)].map((key) => `\`${key}\``);
   return [
@@ -397,10 +406,7 @@ export function speakingRules(
     ...peopleRules(character, language, voices, players, people),
     ``,
     ...drawnRules(character, language, players, people),
-    `- While somebody's line plays, they are on screen with their face clear, and they are the one talking:`,
-    `  from \`start\` for \`spoken\` seconds, change their mouth every three or four frames between an open and a`,
-    `  closed expression that suit the line (\`grin\` and \`smile_closed\`, \`shock\` and \`stern\`), with a small nod`,
-    `  or a hand. The mouth closes when the line ends.`,
+    ...mouths,
     `- A line may also have a \`mood\` (${Object.keys(MOODS).join(", ")}): how the voice says it. The face and the`,
     `  body show the same thing.`,
     `- \`cut: true\` on a line means the next person talks over the end of it: they are already moving, mouth open,`,

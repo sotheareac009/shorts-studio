@@ -15,7 +15,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { CAST_DIR, CUTOUT_CAST_DIR } from "./config.ts";
+import { CAST_DIR, CUTOUT_CAST_DIR, ROUND_CAST_DIR } from "./config.ts";
 import { LookSchema, type Look, type Style } from "./cutoutLook.ts";
 
 export interface CastEntry {
@@ -29,12 +29,18 @@ export interface CastEntry {
 
 const goodId = (id: unknown): id is string => typeof id === "string" && /^[\w-]{1,64}$/.test(id);
 /**
- * Somebody drawn for 2D animations. They have a folder of their own, and a
- * list of choices where the others have code; the rest is the same.
+ * Somebody drawn for 2D animations, or for 3D cartoons. They have folders of
+ * their own, and a list of choices where the others have code; the rest is
+ * the same.
  */
-export const isFlat = (id: unknown): boolean => typeof id === "string" && id.startsWith("flat-");
-const fileOf = (id: string, kind: "ts" | "json" | "png") =>
-  isFlat(id) ? path.join(CUTOUT_CAST_DIR, `${id}.${kind === "ts" ? "look.json" : kind}`) : path.join(CAST_DIR, `${id}.${kind}`);
+const OWN = { cutout: { dir: CUTOUT_CAST_DIR, start: "flat-" }, toon3d: { dir: ROUND_CAST_DIR, start: "round-" } } as const;
+const ownOf = (style: Style) => (style === "cutout" || style === "toon3d" ? OWN[style] : undefined);
+const homeOf = (id: unknown) => (typeof id === "string" ? Object.values(OWN).find((one) => id.startsWith(one.start)) : undefined);
+export const isRound = (id: unknown): boolean => homeOf(id) === OWN.toon3d;
+const fileOf = (id: string, kind: "ts" | "json" | "png") => {
+  const own = homeOf(id);
+  return own ? path.join(own.dir, `${id}.${kind === "ts" ? "look.json" : kind}`) : path.join(CAST_DIR, `${id}.${kind}`);
+};
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /** The name a drawing had when there was one to a description. */
@@ -65,7 +71,7 @@ export async function readEntry(id: unknown): Promise<CastEntry | null> {
 
 /** Everybody, newest first. */
 export async function castList(style: Style = "toon"): Promise<CastEntry[]> {
-  const [dir, end] = style === "cutout" ? [CUTOUT_CAST_DIR, ".look.json"] : [CAST_DIR, ".ts"];
+  const own = ownOf(style), [dir, end] = own ? [own.dir, ".look.json"] : [CAST_DIR, ".ts"];
   const files = await readdir(dir).catch(() => [] as string[]);
   const all = await Promise.all(
     files.filter((name) => name.endsWith(end)).map((name) => readEntry(name.slice(0, -end.length)).catch(() => null)),
@@ -107,7 +113,7 @@ export async function findCast(look: string, id?: string, style: Style = "toon")
   if (picked) return picked;
   if (!look) return null;
   const match = (await castList(style)).find((one) => same(one.appearance, look));
-  if (match || style === "cutout") return match ?? null;
+  if (match || ownOf(style)) return match ?? null;
   const old = await readEntry(oldId(look));
   if (!old || old.appearance) return null;
   // Drawn before the words were kept, and here are the words.
@@ -122,14 +128,14 @@ export async function noteCast(entry: CastEntry): Promise<CastEntry> {
 export const heroOf = (id: string): string => fileOf(id, "ts");
 export const readHero = (id: string): Promise<string> => readFile(fileOf(id, "ts"), "utf8");
 
-/** The choices somebody in a 2D animation is drawn from, or nothing for anybody else. */
+/** The choices somebody in a 2D animation or a 3D cartoon is drawn from, or nothing for anybody else. */
 export async function readLook(id: unknown): Promise<Look | null> {
-  if (!isFlat(id) || !(await readEntry(id))) return null;
+  if (!homeOf(id) || !(await readEntry(id))) return null;
   return LookSchema.parse(JSON.parse(await readFile(fileOf(id as string, "ts"), "utf8")));
 }
 
-export async function addLook(look: Look, about: { name?: string; appearance: string }, image: string): Promise<CastEntry> {
-  return addCast(`${JSON.stringify(look, null, 1)}\n`, about, image, "cutout");
+export async function addLook(look: Look, about: { name?: string; appearance: string }, image: string, style: Style = "cutout"): Promise<CastEntry> {
+  return addCast(`${JSON.stringify(look, null, 1)}\n`, about, image, style);
 }
 
 export async function addCast(
@@ -138,8 +144,9 @@ export async function addCast(
   image?: string,
   style: Style = "toon",
 ): Promise<CastEntry> {
-  await mkdir(style === "cutout" ? CUTOUT_CAST_DIR : CAST_DIR, { recursive: true });
-  const id = `${style === "cutout" ? "flat-" : ""}${randomUUID().replace(/-/g, "").slice(0, 16)}`;
+  const own = ownOf(style);
+  await mkdir(own?.dir ?? CAST_DIR, { recursive: true });
+  const id = `${own?.start ?? ""}${randomUUID().replace(/-/g, "").slice(0, 16)}`;
   if (image) await saveFrame(id, image);
   const entry = await noteCast({ id, name: (about.name ?? "").trim().slice(0, 80), appearance: about.appearance, created: Date.now() });
   // The drawing last: it is what makes the entry exist.

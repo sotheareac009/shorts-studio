@@ -14,9 +14,12 @@ import path from "node:path";
 import { z } from "zod";
 import { CUTOUT_KIT } from "./config.ts";
 
-/** How a film is drawn: the 3D toon world, flat cut-outs, or a 3D explainer. */
-export type Style = "toon" | "cutout" | "explain3d";
-export const styleOf = (one: { style?: unknown } | undefined | null): Style => (one?.style === "cutout" || one?.style === "explain3d" ? one.style : "toon");
+/** How a film is drawn: the painted toon world, flat cut-outs, a 3D explainer, or a story acted in the round. */
+export type Style = "toon" | "cutout" | "explain3d" | "toon3d";
+export const STYLES: Style[] = ["toon", "cutout", "explain3d", "toon3d"];
+export const styleOf = (one: { style?: unknown } | undefined | null): Style => STYLES.find((style) => style === one?.style) ?? "toon";
+/** Built from kit/explainer: drawn on the graphics chip, with its own words in the picture. */
+export const from3dKit = (one: { style?: unknown } | undefined | null): boolean => ["explain3d", "toon3d"].includes(styleOf(one));
 
 /** Colours come back as "#F4C430", "f4c430", "#fc3" and now and then by name. */
 const NAMED: Record<string, string> = {
@@ -128,9 +131,9 @@ export async function drawLook(look: Look): Promise<string> {
 }
 
 /** What Claude is asked to turn words, or a picture, into somebody with. */
-export function lookPrompt(name: string, words: string, pictured: boolean): string {
+export function lookPrompt(name: string, words: string, pictured: boolean, round = false): string {
   return [
-    `Design one character for a flat 2D animation: thick dark outlines, simple shapes, flat colours. You only make choices from a list; the drawing is done for you.`,
+    `Design one character for a ${round ? "3D cartoon: a big round head, a small bean-shaped body, thin limbs, clear colours" : "flat 2D animation: thick dark outlines, simple shapes, flat colours"}. You only make choices from a list; the drawing is done for you.`,
     ``,
     ...(pictured
       ? [

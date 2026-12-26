@@ -19,7 +19,7 @@ import { promisify } from "node:util";
 import { z } from "zod";
 import { ideasMade, lengthOf, scriptPrompt, settled, spokenIn, type CartoonRequest } from "./cartoon.ts";
 import { lookFor } from "./cartoonCast.ts";
-import { styleOf } from "./cutoutLook.ts";
+import { STYLES, styleOf } from "./cutoutLook.ts";
 import { lessonIdeas, look3dOf } from "./explain3d.ts";
 import { PYTHON_DIR, WORK_DIR } from "./config.ts";
 import { voicePython } from "./dub.ts";
@@ -316,7 +316,7 @@ export async function thinkOfIdeas(asked: IdeasAsk): Promise<Ideas> {
   const request = settled({ ...rest, idea: "" });
   const appearance = await lookFor(request.appearance, request.cast);
   const got = video ? await seenIn(video) : undefined;
-  const films = (await Promise.all([ideasMade("toon"), ideasMade("cutout"), ideasMade("explain3d")])).flat();
+  const films = (await Promise.all(STYLES.map(ideasMade))).flat();
   const sent = (Array.isArray(not) ? not : []).filter((one) => typeof one === "string");
   const ideas = await askNew(
     [...films, ...sent],
