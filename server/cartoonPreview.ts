@@ -11,11 +11,11 @@
  * Claude nothing at all. So does showing a character who has been drawn once.
  */
 
-import { spawn } from "node:child_process";
 import { copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { chromium } from "playwright";
+import { bundle, BundleError } from "./bundle.ts";
 import { bothNames, DEFAULT_CHARACTER, lookIn } from "./cartoonCast.ts";
 import { addCast, addLook, type CastEntry, findCast, isRound, noteCast, readEntry, readFrame, readHero, readLook, saveFrame } from "./castStore.ts";
 import { DesignSchema, drawLook, lookPrompt, PU_MAO, styleOf, type Style } from "./cutoutLook.ts";
@@ -51,7 +51,6 @@ export interface CharacterPreview {
 }
 
 const TOON = path.join(CARTOON_KIT, "web", "toon.ts");
-const ESBUILD = path.join(CARTOON_KIT, "node_modules", ".bin", "esbuild");
 
 /** The picture to draw from, if there is one, or an error in words. */
 export function pictureIn(ask: PreviewRequest): Picture[] {
@@ -225,16 +224,8 @@ export async function drawHero(hero: string | null): Promise<string> {
     );
     await writeFile(path.join(dir, "page.ts"), PAGE);
     const out = path.join(dir, "page.js");
-    await new Promise<void>((resolve, reject) => {
-      const child = spawn(ESBUILD, [path.join(dir, "page.ts"), "--bundle", `--outfile=${out}`, "--log-level=error"], {
-        stdio: ["ignore", "ignore", "pipe"],
-      });
-      let trouble = "";
-      child.stderr.on("data", (d) => (trouble += d));
-      child.on("error", reject);
-      child.on("close", (code) =>
-        code === 0 ? resolve() : reject(new LlmError(`it does not compile: ${trouble.trim().slice(0, 400)}`)),
-      );
+    await bundle(path.join(dir, "page.ts"), out).catch((e: Error) => {
+      throw e instanceof BundleError ? new LlmError(`it does not compile: ${e.message.slice(0, 400)}`) : e;
     });
     const browser = await chromium.launch({ timeout: 30_000 });
     // A drawing takes a moment; one that never ends must not hold the engine.

@@ -581,7 +581,7 @@ export async function writeScript(asked: CartoonRequest, log: Log = () => {}): P
     });
   }
   if (promo) {
-    log(`  Going over it once more, to keep ${promo.name} a small part of the story.`);
+    log(`  Going over it once more, to join the ${promo.name} scene to the story.`);
     got = await askJson(joinPrompt(prompt, got, promo), wanted, { timeoutMs }).catch((e: Error) => {
       log(`  Kept the first draft: ${e.message.slice(0, 120)}`);
       return got;

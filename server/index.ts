@@ -28,7 +28,7 @@ import * as explainers from "./explainer/run.ts";
 import * as cartoons from "./cartoon.ts";
 import { allowanceNow } from "./skill.ts";
 import { usageNow } from "./usage.ts";
-import { pageOf, sameList, sameShort } from "./paging.ts";
+import { batchesIn, pageOf, sameList, sameShort } from "./paging.ts";
 import { framesSoFar, spentSoFar } from "./cartoonCost.ts";
 import * as runs from "./runs.ts";
 import { fillInCosts } from "./shortCost.ts";
@@ -53,7 +53,7 @@ import { retime } from "./explainer/retime.ts";
 import { renderMotion, type MotionRenderRequest } from "./motion/render.ts";
 import * as work from "./work.ts";
 import { type RenderRequest } from "./render.ts";
-import { pickIdeas, type BatchRequest } from "./batch.ts";
+import { pickIdeas, readPrepared, type BatchRequest } from "./batch.ts";
 import { pickLanguages } from "./languages.ts";
 import { retell } from "./retell.ts";
 import { dub, type DubRequest } from "./dub.ts";
@@ -148,7 +148,8 @@ function problem(e: unknown): string {
   return message.replace(/\s+/g, " ").slice(0, 600);
 }
 
-app.get("/api/config", async () => readConfig());
+// `batchScripts`: this engine makes a batch from scripts the page has already shown.
+app.get("/api/config", async () => ({ ...(await readConfig()), batchScripts: true }));
 
 app.get("/api/voices", async (request, reply) => {
   const { q } = request.query as { q?: unknown };
@@ -330,9 +331,9 @@ app.post("/api/render", async (request, reply) => {
  * no scripts at all. Sharing them would mean one handler where half the body
  * is meaningless whichever way it is called.
  */
-app.post("/api/batch", async (request, reply) => {
-  const body = request.body as Partial<BatchRequest>;
-  const ideas = pickIdeas(body?.ideas);
+app.post("/api/batch", { bodyLimit: 12 << 20 }, async (request, reply) => {
+  const { prepared, ...body } = (request.body ?? {}) as Partial<BatchRequest> & { prepared?: unknown };
+  const ideas = pickIdeas(body.ideas);
   if (!ideas.length) return reply.code(400).send({ error: "No ideas to make videos from." });
   const config = await readConfig();
   if (!config.ffmpeg.ok) return reply.code(503).send({ error: config.ffmpeg.detail });
@@ -352,8 +353,14 @@ app.post("/api/batch", async (request, reply) => {
     const why = await whyNotUsable(ask.saveTo);
     if (why) return reply.code(400).send({ error: why });
   }
+  let ready: Awaited<ReturnType<typeof readPrepared>>;
+  try {
+    ready = await readPrepared(prepared, ideas.length);
+  } catch (e) {
+    return reply.code(400).send({ error: problem(e) });
+  }
   const wanted = ideas.length * ask.languages!.length;
-  const job = runs.launch(runs.batchRun(ask, `${wanted} video${wanted > 1 ? "s" : ""}`));
+  const job = runs.launch(runs.batchRun(ask, `${wanted} video${wanted > 1 ? "s" : ""}`, ready));
   return { jobId: job.id, ideas: ideas.length, languages: ask.languages!.length };
 });
 
@@ -493,6 +500,28 @@ app.get("/api/jobs", async (request) => {
   if (!page) return all;
   // With its other languages, which may well be on another page.
   return { ...page, items: page.items.map((item) => ({ ...item, sisters: sameShort(item, all) })) };
+});
+
+/** The batches that were made, newest first: enough of each to list it. */
+app.get("/api/batches", async (request) => {
+  const all = batchesIn(await library.list()).map(({ id, created, videos }) => ({
+    id,
+    created,
+    videos: videos.map((one) => ({
+      id: one.id, file: one.file, title: one.title, language: one.language, seconds: one.seconds, idea: one.request?.idea,
+    })),
+  }));
+  return paged(all, request.query);
+});
+
+/** One of them with everything in it, to open it again. */
+app.get("/api/batches/:id", async (request, reply) => {
+  const { id } = request.params as { id: string };
+  const all = await library.list();
+  const one = batchesIn(all).find((batch) => batch.id === id);
+  if (!one) return reply.code(404).send({ error: "The videos of that batch are no longer in the library." });
+  await fillInCosts(VIDEO_DIR, one.videos).catch(() => undefined);
+  return one;
 });
 
 /**

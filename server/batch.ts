@@ -8,11 +8,12 @@
  * ten of them: nobody wants to sit through thirty approvals to fill a week's
  * posting schedule.
  *
- * So this is the other end of the same pipeline, and it deliberately shows
- * you nothing on the way: each idea gets a script, the render draws its own
- * pictures, and the finished video lands in the library. Same engine, same
- * settings, same quality — the only thing given up is the chance to redraw a
- * frame, which is the whole point of doing it this way.
+ * So this is the other end of the same pipeline, and it asks nothing on the
+ * way: each idea gets a script, the render draws its own pictures, and the
+ * finished video lands in the library.
+ *
+ * What the page has already written, drawn or spoken for an idea is used as it
+ * is (see `Prepared`), so a list can also be read through before it is made.
  *
  * One idea's failure is its own. A model that refuses one script, or an image
  * server that drops a request, must not cost you the nine videos either side
@@ -22,6 +23,8 @@
 import { renderLanguages, pickLanguages, stillThere, type Kept } from "./languages.ts";
 import { type RenderRequest, type RenderResult } from "./render.ts";
 import { write as writeScript } from "./script.ts";
+import type { Script } from "./prompts.ts";
+import { resolve } from "./scenes.ts";
 
 /** Above this many, it is a weekend's rendering and almost certainly a typo. */
 export const MOST_IDEAS = 20;
@@ -39,6 +42,44 @@ export function pickIdeas(list: unknown): string[] {
     .map((idea) => String(idea).replace(/^\s*(?:[-*•–]|\d+[.)])\s+/, "").trim())
     .filter(Boolean)
     .slice(0, MOST_IDEAS);
+}
+
+/** What the page already has for one idea, read and perhaps changed. */
+export interface Prepared {
+  /** What its script was written in, which every other language is said again from. */
+  spokenIn: string;
+  scripts: Record<string, Script>;
+  /** Its pictures in scene order, by name, "" where there is none yet. */
+  shots: string[];
+  /** Where each language's spoken lines are. */
+  projects: Record<string, string>;
+}
+
+/** What was sent, checked: one for each idea, null where nothing is written yet. */
+export async function readPrepared(sent: unknown, ideas: number): Promise<(Prepared | null)[]> {
+  const list = Array.isArray(sent) ? sent : [];
+  if (list.length && list.length !== ideas) throw new Error("The scripts do not match the ideas. Write them again.");
+  return Promise.all(
+    Array.from({ length: ideas }, async (_, n) => {
+      const one = list[n] as Partial<Prepared> | null | undefined;
+      const scripts = Object.fromEntries(
+        Object.entries(one?.scripts ?? {}).filter(([name, script]) => name.trim() && Array.isArray(script?.scenes) && script.scenes.length),
+      );
+      const spokenIn = String(one?.spokenIn ?? "").trim();
+      const first = scripts[spokenIn];
+      if (!first) return null;
+      const title = first.title;
+      for (const [name, script] of Object.entries(scripts)) {
+        if (script.scenes.length !== first.scenes.length) throw new Error(`"${title}" has a different number of scenes in ${name}. Write it again.`);
+        if (script.scenes.some((scene) => !String(scene?.text ?? "").trim())) throw new Error(`"${title}" has an empty scene in ${name}. Write something in it, or delete it.`);
+      }
+      const shots = (Array.isArray(one!.shots) ? one!.shots : []).map((name) => String(name ?? ""));
+      if (shots.length && shots.length !== first.scenes.length) throw new Error(`The pictures of "${title}" do not match its script. Draw them again.`);
+      await resolve(shots);
+      const projects = Object.fromEntries(Object.entries(one!.projects ?? {}).filter(([, id]) => /^[0-9a-f]{16}$/.test(String(id))));
+      return { spokenIn, scripts, shots, projects };
+    }),
+  );
 }
 
 export interface BatchRequest {
@@ -93,6 +134,8 @@ export interface BatchStep {
     why?: string;
     /** How many videos this idea made, when more than one language. */
     made?: number;
+    /** What was written for it, to read while it is being made. The other languages follow in their own steps. */
+    script?: { language: string; script: Script };
   };
   video?: RenderResult;
 }
@@ -105,7 +148,7 @@ export async function renderBatch(
   step: (data: unknown) => void = () => {},
   part: (index: number, total: number) => void = () => {},
   /** What an earlier pass at this list got done. See runs.ts. */
-  kept?: { items: (Kept & { state: "waiting" | "done" | "failed"; why?: string })[]; save: () => Promise<void> },
+  kept?: { items: (Kept & { state: "waiting" | "done" | "failed"; why?: string; spokenIn?: string })[]; save: () => Promise<void> },
 ): Promise<BatchResult> {
   const { ideas, seconds, tone, language, languages: asked, ...settings } = request;
   const languages = pickLanguages(asked, language);
@@ -154,14 +197,15 @@ export async function renderBatch(
         await kept!.save();
       }
       log(`  "${script.title}" — ${script.scenes.length} scenes`);
-      tell({ state: "rendering", title: script.title, scenes: script.scenes.length });
+      const spokenIn = item?.spokenIn ?? language;
+      tell({ state: "rendering", title: script.title, scenes: script.scenes.length, script: { language: spokenIn, script } });
 
       // A video of its own: its own work folder, its own name on disk, its
       // own project to keep its pictures and takes under. One per language,
       // over one set of pictures — the drawing happens once per idea, not
       // once per video.
       const set = await renderLanguages(
-        { ...settings, script, language, languages, idea },
+        { ...settings, script, language: spokenIn, languages, idea },
         `${id}-${index + 1}`,
         log,
         signal,

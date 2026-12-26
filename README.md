@@ -33,6 +33,8 @@ cp .env.example .env
 
 It must be `ffmpeg@7`: Homebrew's normal `ffmpeg` cannot draw captions.
 
+Or skip `npm install` and the drawing kit below: in Throughline, open **Settings**, **Video engine**, and press **Install**. It gets the newest version, installs both and starts the engine. It needs Git, and installs Node when it is missing if the computer has winget (Windows) or Homebrew (Mac).
+
 ### Sign in to Claude
 
 ```bash

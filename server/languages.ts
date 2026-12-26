@@ -94,6 +94,8 @@ export interface LanguageStep {
     name: string;
     state: "saying" | "rendering" | "done" | "failed";
     why?: string;
+    /** What is said in it, once that is known. */
+    script?: Script;
   };
   video?: RenderResult;
 }
@@ -148,7 +150,7 @@ export async function renderLanguages(
     // The bar covers the whole set; see `part` in jobs.ts.
     part(index, languages.length);
     const only = languages.length === 1;
-    const tell = (state: LanguageStep["language"]["state"], over: { why?: string } = {}, video?: RenderResult) =>
+    const tell = (state: LanguageStep["language"]["state"], over: { why?: string; script?: Script } = {}, video?: RenderResult) =>
       step({ language: { index, total: languages.length, name, state, ...over }, video });
 
     try {
@@ -180,7 +182,7 @@ export async function renderLanguages(
         await kept.save();
         if (signal?.aborted) throw new Error("Cancelled.");
       }
-      tell("rendering");
+      tell("rendering", { script });
 
       const made = await render(
         {

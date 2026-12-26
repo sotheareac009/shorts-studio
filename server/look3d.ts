@@ -4,12 +4,12 @@
  * kit/explainer/story/who.ts builds them. Because the choices are the same ones, somebody designed for a 2D animation
  * can walk into a 3D cartoon as they are.
  */
-import { spawn } from "node:child_process";
 import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { chromium, type Browser } from "playwright";
-import { CARTOON_KIT, KIT_3D } from "./config.ts";
+import { bundle, BundleError } from "./bundle.ts";
+import { KIT_3D } from "./config.ts";
 import type { Look } from "./cutoutLook.ts";
 
 /** The channel's own man in the round. `PU_MAO` in who.ts is the same, and a test holds the two together. */
@@ -38,14 +38,8 @@ export async function drawLook3d(look: Look): Promise<string> {
     await writeFile(path.join(dir, "work", "words.json"), "{}");
     await writeFile(path.join(web, "whose.ts"), `import type { Look } from "./who";\nexport const WHO: Look = ${JSON.stringify(look)};\n`);
     const out = path.join(dir, "page.js");
-    await new Promise<void>((resolve, reject) => {
-      const child = spawn(path.join(CARTOON_KIT, "node_modules", ".bin", "esbuild"), [path.join(web, "portrait.ts"), "--bundle", `--outfile=${out}`, "--log-level=error"], {
-        env: { ...process.env, NODE_PATH: path.join(CARTOON_KIT, "node_modules") }, stdio: ["ignore", "ignore", "pipe"],
-      });
-      let trouble = "";
-      child.stderr.on("data", (d) => (trouble += d));
-      child.on("error", reject);
-      child.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`The character could not be put together: ${trouble.trim().slice(0, 300)}`))));
+    await bundle(path.join(web, "portrait.ts"), out).catch((e: Error) => {
+      throw e instanceof BundleError ? new Error(`The character could not be put together: ${e.message.slice(0, 300)}`) : e;
     });
     const code = await readFile(out, "utf8");
     // The graphics chip takes a moment. A computer that will not lend it draws the same picture on its processor.

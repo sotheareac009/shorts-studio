@@ -62,3 +62,35 @@ export function sameList<T extends { id: string }>(id: string, all: T[]): T[] {
   const list = /^([0-9a-f]{16})-\d+$/.exec(id)?.[1];
   return all.filter((one) => (list ? one.id.startsWith(`${list}-`) : one.id === id));
 }
+
+/** A batch that made something, newest video first in `created`, its videos in the order of its ideas. */
+export interface Batch<T> {
+  id: string;
+  created: number;
+  videos: T[];
+}
+
+/**
+ * The shorts library, put back into the batches it was made in.
+ *
+ * Nothing else remembers a finished batch, and nothing has to: a batch numbers
+ * its videos `<run>-<idea>`, or `<run>-<idea>-<language>` in several. One short
+ * in several languages is `<run>-<language>`, which looks like the first of
+ * those and is told apart by its `set`, or by `sameShort` before there was one.
+ */
+export function batchesIn<T extends Sister & { created: number }>(all: T[]): Batch<T>[] {
+  const found = new Map<string, { video: T; idea: number; language: number }[]>();
+  for (const video of all) {
+    const [, run, idea, language] = /^([0-9a-f]{16})-(\d+)(?:-(\d+))?$/.exec(video.id) ?? [];
+    if (!run) continue;
+    if (!language && (video.set || sameShort(video, all).length > 1)) continue;
+    found.set(run, [...(found.get(run) ?? []), { video, idea: Number(idea), language: Number(language ?? 0) }]);
+  }
+  return [...found]
+    .map(([id, those]) => ({
+      id,
+      created: Math.max(...those.map((one) => one.video.created)),
+      videos: those.sort((a, b) => a.idea - b.idea || a.language - b.language).map((one) => one.video),
+    }))
+    .sort((a, b) => b.created - a.created);
+}

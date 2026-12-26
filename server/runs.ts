@@ -14,7 +14,7 @@
 
 import { mkdir, readdir, rm } from "node:fs/promises";
 import path from "node:path";
-import { renderBatch, type BatchRequest } from "./batch.ts";
+import { renderBatch, type BatchRequest, type Prepared } from "./batch.ts";
 import { WORK_DIR } from "./config.ts";
 import { readJson, writeJson } from "./dub.ts";
 import * as queue from "./jobs.ts";
@@ -27,6 +27,8 @@ export type ShortRequest = Omit<RenderRequest, "images"> & { languages?: string[
 /** One short: the only one there is, or one idea of a batch. */
 export interface Item extends Kept {
   idea?: string;
+  /** What its script is written in, when that is not what the batch writes in. */
+  spokenIn?: string;
   state: "waiting" | "done" | "failed";
   why?: string;
 }
@@ -74,14 +76,18 @@ export function shortRun(request: ShortRequest, shots: (string | undefined)[] = 
   };
 }
 
-export function batchRun(request: BatchRequest, title: string): Run {
+/** `ready` is what the page had already written and drawn, an entry for each idea. */
+export function batchRun(request: BatchRequest, title: string, ready: (Prepared | null)[] = []): Run {
   const now = Date.now();
   return {
     id: "",
     kind: "batch",
     title,
     request,
-    items: request.ideas.map((idea) => fresh({ idea })),
+    items: request.ideas.map((idea, n) => {
+      const had = ready[n];
+      return fresh({ idea, ...(had && { ...had, script: had.scripts[had.spokenIn] }) });
+    }),
     created: now,
     updated: now,
   };

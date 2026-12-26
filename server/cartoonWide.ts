@@ -22,6 +22,7 @@ import { workFolder } from "./cartoonResume.ts";
 import { canTurn, SIZE, turnWide } from "./cartoonShape.ts";
 import { FPS, writeCaptions, type Timed } from "./cartoonVoice.ts";
 import { CARTOON_DIR, CARTOON_KIT, FONT_DIR } from "./config.ts";
+import { bundle, BundleError } from "./bundle.ts";
 import { canRedraw, drawFrames, planFile } from "./cutout.ts";
 import { from3dKit, styleOf } from "./cutoutLook.ts";
 import { drawAgain } from "./explain3d.ts";
@@ -98,7 +99,7 @@ async function setUp(work: string, wide: string): Promise<void> {
   // The kit's own renderer, not the film's copy, which may be from before it
   // could use the graphics chip.
   await cp(path.join(CARTOON_KIT, "tools"), path.join(making, "tools"), { recursive: true });
-  await symlink(path.join(CARTOON_KIT, "node_modules"), path.join(making, "node_modules"));
+  await symlink(path.join(CARTOON_KIT, "node_modules"), path.join(making, "node_modules"), "junction"); // the kind of link Windows lets anybody make
   // A 3D explainer reads the times of its lines from beside its page.
   if (existsSync(path.join(work, "work", "phrases.json"))) {
     await mkdir(path.join(making, "work"));
@@ -106,9 +107,9 @@ async function setUp(work: string, wide: string): Promise<void> {
     for (const name of ["words.json", "voice.json"]) if (existsSync(path.join(work, "work", name))) await cp(path.join(work, "work", name), path.join(making, "work", name));
   }
   await turnWide(path.join(making, "web"));
-  await run(path.join(CARTOON_KIT, "node_modules", ".bin", "esbuild"), [
-    "web/main.ts", "--bundle", "--format=esm", "--outfile=web/bundle.js", "--target=chrome120",
-  ], making, "Putting the page together");
+  await bundle(path.join(making, "web", "main.ts"), path.join(making, "web", "bundle.js"), { esm: true }).catch((e: Error) => {
+    throw e instanceof BundleError ? new Error(`Putting the page together failed: ${e.message.slice(0, 300)}`) : e;
+  });
   await rename(making, wide);
 }
 

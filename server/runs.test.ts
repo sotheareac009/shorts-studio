@@ -113,6 +113,16 @@ try {
     assert.equal(await runs.read(run.id), null);
   });
 
+  await check("a batch starts from the scripts and pictures the page had", async () => {
+    const ready = { spokenIn: "Khmer", scripts: { Khmer: script, English: { ...script, title: "Said again" } }, shots: ["a.jpg", ""], projects: { Khmer: "0123456789abcdef" } };
+    const run = runs.batchRun({ ...settings, ideas: ["one", "two"], seconds: 15, tone: "x" } as unknown as BatchRequest, "zz batch", [ready, null]);
+    assert.equal(run.items[0].script, script);
+    assert.equal(run.items[0].spokenIn, "Khmer");
+    assert.equal(run.items[0].scripts.English.title, "Said again");
+    assert.deepEqual([run.items[0].idea, run.items[0].state, run.items[0].shots], ["one", "waiting", ["a.jpg", ""]]);
+    assert.deepEqual([run.items[1].script, run.items[1].shots], [undefined, []]);
+  });
+
   await check("when nothing came out, everything is worth another go", async () => {
     const run = batch(["one"]);
     run.items[0] = { ...run.items[0], state: "failed", why: "no" };

@@ -10,7 +10,7 @@
  * this engine is one of those.
  */
 import assert from "node:assert/strict";
-import { pickIdeas, MOST_IDEAS } from "./batch.ts";
+import { pickIdeas, MOST_IDEAS, readPrepared } from "./batch.ts";
 import * as queue from "./jobs.ts";
 
 let failed = 0;
@@ -65,6 +65,22 @@ check("nothing usable is nothing, not a crash", () => {
   assert.deepEqual(pickIdeas(undefined), []);
   assert.deepEqual(pickIdeas("not a list"), []);
   assert.deepEqual(pickIdeas([" ", "- "]), []);
+});
+
+await checkAsync("scripts that were read on the page are taken as they are", async () => {
+  const said = (title: string, ...texts: string[]) => ({ title, scenes: texts.map((text) => ({ text, imagePrompt: "p", chunks: [] })) });
+  const one = { spokenIn: "Khmer", scripts: { Khmer: said("ក", "a", "b"), English: said("A", "c", "d") }, shots: ["", ""], projects: { Khmer: "0123456789abcdef", English: "../x" } };
+  const [first, second] = await readPrepared([one, null], 2);
+  assert.equal(first?.scripts.English.title, "A");
+  assert.deepEqual(first?.projects, { Khmer: "0123456789abcdef" });
+  assert.equal(second, null);
+  assert.deepEqual(await readPrepared(undefined, 2), [null, null]);
+  assert.deepEqual(await readPrepared([{ ...one, spokenIn: "Thai" }], 1), [null], "nothing to say again from");
+  await assert.rejects(readPrepared([one], 2), /do not match the ideas/);
+  await assert.rejects(readPrepared([{ ...one, shots: [""] }], 1), /pictures of/);
+  await assert.rejects(readPrepared([{ ...one, shots: ["../../x.jpg", ""] }], 1), /not a scene picture/);
+  await assert.rejects(readPrepared([{ ...one, scripts: { ...one.scripts, English: said("A", "c") } }], 1), /different number of scenes/);
+  await assert.rejects(readPrepared([{ ...one, scripts: { ...one.scripts, English: said("A", "c", " ") } }], 1), /empty scene/);
 });
 
 /** Every progress figure the queue emitted for a job, in order. */

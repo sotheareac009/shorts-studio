@@ -17,7 +17,7 @@ const promo = { name: "តែបៃតង Fresh Tea", about: "Cold green tea in 
 const ask: CartoonRequest = { idea: "a hot day", seconds: 25, language: "Khmer", voice: { key: "v" }, formula: "test", promo };
 
 const told = scriptPrompt(ask, "");
-for (const part of [promo.name, promo.about, "5. The promotion, about 10 seconds", "6. The twist"]) assert.ok(told.includes(part), part);
+for (const part of [promo.name, promo.about, "5. The promotion scene, about 10 seconds", "6. The twist"]) assert.ok(told.includes(part), part);
 const plain = scriptPrompt({ ...ask, promo: undefined }, "");
 assert.ok(plain.includes("5. The twist") && !/promot/i.test(plain));
 assert.equal(scriptPrompt({ ...ask, promo: { name: "  ", about: "x", seconds: 10 } }, ""), plain);
@@ -25,13 +25,13 @@ console.log("  ok   the promotion is a step before the twist, and leaves no trac
 
 // Told by one storyteller it comes before the explanation, which stays next to its twist.
 const byOne = scriptPrompt({ ...ask, formula: "character" }, "");
-const order = ["3. Escalation", "4. The promotion", "5. The pivot", "6. The twist"].map((step) => byOne.indexOf(step));
+const order = ["3. Escalation", "4. The promotion scene", "5. The pivot", "6. The twist"].map((step) => byOne.indexOf(step));
 assert.ok(order.every((at, i) => at > (order[i - 1] ?? 0)), String(order));
 assert.ok(scriptPrompt({ ...ask, formula: "character", promo: undefined }, "").includes("4. The pivot"));
-for (const asked of [told, byOne]) for (const part of ["The story is the star", "One quick hint", "The ending belongs to the story alone"]) assert.ok(asked.includes(part), part);
+for (const asked of [told, byOne]) for (const part of ["It is one scene", "The way in", "The way out", "Everywhere else the story"]) assert.ok(asked.includes(part), part);
 const again = joinPrompt(byOne, { title: "T", script: "the draft" }, promo);
 assert.ok(again.startsWith(byOne) && again.includes("the draft"));
-console.log("  ok   it is one small moment of the story, and is gone over for that");
+console.log("  ok   it is one scene joined to the story at both ends, and is gone over for that");
 
 const own = { id: "o", name: "Mine", story: "1. Somebody is hot.\n2. The end.", people: [{ key: "a", name: "Dara", about: "a neighbour" }] };
 const others: Partial<CartoonRequest>[] = [
@@ -43,7 +43,7 @@ for (const other of others) for (const style of ["toon", "cutout"] as const) for
   assert.equal(promoOf(one)?.name, promo.name);
   assert.equal(lengthOf(one), 35);
   const asked = scriptPrompt(one, "");
-  for (const part of [promo.name, promo.about, "The promotion, about 10 seconds", `no brand but ${promo.name}`]) assert.ok(asked.includes(part), `${other.formula}: ${part}`);
+  for (const part of [promo.name, promo.about, "The promotion scene, about 10 seconds", `no brand but ${promo.name}`]) assert.ok(asked.includes(part), `${other.formula}: ${part}`);
   assert.ok(!asked.includes("no brands, no logos"));
   assert.ok(!/promot/i.test(scriptPrompt({ ...one, promo: undefined }, "")));
 }
