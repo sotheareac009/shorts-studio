@@ -81,6 +81,8 @@ export const CARTOON_DIR = path.join(ROOT, "data", "cartoons");
 export const CARTOON_KIT = path.join(ROOT, "kit", "cartoon");
 /** What draws a 2D animation: flat cut-out people, from a plan. See cutout.ts. */
 export const CUTOUT_KIT = path.join(ROOT, "kit", "cutout");
+/** What a 3D explainer is built from. See explain3d.ts. */
+export const KIT_3D = path.join(ROOT, "kit", "explainer");
 /**
  * Signed-in browser profiles for Facebook and TikTok.
  *
@@ -97,6 +99,8 @@ export const PICTURE_DIR = path.join(ROOT, "data", "pictures");
 export const CAST_DIR = path.join(ROOT, "data", "cast");
 /** The same for 2D animations, whose people are drawn another way. */
 export const CUTOUT_CAST_DIR = path.join(ROOT, "data", "cast-2d");
+/** Pictures of what a cartoon promotes, for its banner. See cartoonPromo.ts. */
+export const PROMO_DIR = path.join(ROOT, "data", "promo");
 /** The story formulas somebody wrote. See cartoonOwn.ts. */
 export const FORMULAS_DIR = path.join(ROOT, "data", "formulas");
 export const FONT_DIR = path.join(ROOT, "assets", "fonts");

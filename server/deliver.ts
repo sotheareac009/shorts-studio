@@ -8,10 +8,14 @@
  * to post, who has to open each one to find out which is which.
  *
  * So this is the other half: the app keeps its own copy, named its own way, as
- * the library and the preview and a re-render all depend on it — and a copy is
- * delivered to a folder of the person's choosing, one folder per video, with
- * the video's own title on it. Nothing here is the app's working store; it is
- * the thing you upload from.
+ * the library and the preview and a re-render all depend on it — and a video
+ * is delivered to a folder of the person's choosing, one folder per video, with
+ * the video's own title on it.
+ *
+ * The video itself is moved there, not copied: twice over they fill a laptop.
+ * What stays in the library is a link to it under the old name, so everything
+ * that plays, posts or re-speaks a film finds it as before. The subtitles and
+ * the pictures are small and are copied. With no folder chosen nothing moves.
  *
  * Two rules it exists to keep:
  *
@@ -24,8 +28,8 @@
  *   something the person made and may already have posted.
  */
 
-import { copyFile, mkdir, stat } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { copyFile, lstat, mkdir, realpath, rename, rm, stat, symlink } from "node:fs/promises";
+import { existsSync, lstatSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
@@ -125,6 +129,38 @@ function freeFolder(into: string, name: string): string {
   return path.join(into, `${name} (${Date.now()})`);
 }
 
+/**
+ * Whether a video was made, wherever it is now.
+ *
+ * Not `existsSync`, which says no once the person has moved or renamed the
+ * video in their own folder. That must never read as "not made yet": it would
+ * be drawn all over again.
+ */
+export const wasMade = (file: string): boolean => !!lstatSync(file, { throwIfNoEntry: false });
+
+/** Where a library file really is, for showing it or handing it to another program. */
+export const whereIs = (file: string): Promise<string> => realpath(file).catch(() => file);
+
+/** Move a video out of the library and leave a link to it there. */
+async function moveOut(at: string, to: string): Promise<void> {
+  // One that was moved out before is somebody's own copy, and stays where it is.
+  if ((await lstat(at)).isSymbolicLink()) return copyFile(at, to);
+  try {
+    await rename(at, to);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "EXDEV") throw e;
+    // Another disk. The one here goes only when the one there is whole.
+    await copyFile(at, to);
+    if ((await stat(at)).size !== (await stat(to)).size) {
+      await rm(to, { force: true });
+      throw new Error("the video did not copy across whole, so it is still in the library");
+    }
+    await rm(at);
+  }
+  // Where a link is not allowed (Windows, without the right to), the library keeps a file as it used to.
+  await symlink(to, at).catch(() => copyFile(to, at));
+}
+
 export interface Delivery {
   /** The title, the file, and the pieces that sit beside it in the library. */
   title: string;
@@ -134,7 +170,7 @@ export interface Delivery {
 }
 
 /**
- * Copy one finished video into a folder of its own under `into`.
+ * Put one finished video in a folder of its own under `into`.
  *
  * Returns the folder it wrote, or undefined if it could not — in which case it
  * has already said why in the log. The caller carries on either way: see the
@@ -177,7 +213,8 @@ export async function deliver(
     // without opening either.
     const made: string[] = [];
     for (const [at, extension] of pieces) {
-      await copyFile(at, path.join(folder, `${path.basename(folder)}${extension}`));
+      const to = path.join(folder, `${path.basename(folder)}${extension}`);
+      await (extension === ".mp4" ? moveOut(at, to) : copyFile(at, to));
       made.push(extension.slice(1));
     }
     log(`Saved to ${folder} (${made.join(", ")})`);

@@ -43,6 +43,8 @@ interface Call {
  * command often does both, and the tokens went on writing the change.
  */
 export function stepOf({ name, what }: Call): StepKey | undefined {
+  // The cover is staged on a copy of the page, after the film is finished.
+  if (/cover\.sh|\bcover\/(web|cover\.jpg)/.test(what)) return "finish";
   if (name === "Write" || name === "Edit") {
     if (/PLAN\.md$/.test(what)) return "plan";
     if (/\/audio\//.test(what)) return "sound";

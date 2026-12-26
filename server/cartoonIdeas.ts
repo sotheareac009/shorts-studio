@@ -17,8 +17,10 @@ import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
-import { ideasMade, scriptPrompt, settled, spokenIn, type CartoonRequest } from "./cartoon.ts";
+import { ideasMade, lengthOf, scriptPrompt, settled, spokenIn, type CartoonRequest } from "./cartoon.ts";
 import { lookFor } from "./cartoonCast.ts";
+import { styleOf } from "./cutoutLook.ts";
+import { lessonIdeas, look3dOf } from "./explain3d.ts";
 import { PYTHON_DIR, WORK_DIR } from "./config.ts";
 import { voicePython } from "./dub.ts";
 import { duration, ffmpeg } from "./ffmpeg.ts";
@@ -238,9 +240,11 @@ export function ideasPrompt(ask: IdeasAsk, appearance = "", video?: { seconds: n
   const { wanted, moods } = wordsOf(ask);
   // The writer's own instructions, so an idea suits whichever formula is chosen, now and when one changes.
   const brief = scriptPrompt({ ...ask, idea: "(the chosen idea goes here)" }, appearance);
+  const lesson = styleOf(ask) === "explain3d";
   return [
-    `Think of ${HOW_MANY} ideas for an animated cartoon short. The film-maker picks one, and another writer turns it into the script.`,
+    `Think of ${HOW_MANY} ideas for ${lesson ? "a short 3D explainer video" : "an animated cartoon short"}. The film-maker picks one, and another writer turns it into the script.`,
     ``,
+    ...(lesson ? [...lessonIdeas(look3dOf(ask), lengthOf(ask as CartoonRequest)), ``] : []),
     `That writer will be given the instructions below. They are here only so that you know the formula: who is in it, how its`,
     `stories go and how long they are. Do not follow them, and do not write a script.`,
     `<writer>`,
@@ -253,7 +257,9 @@ export function ideasPrompt(ask: IdeasAsk, appearance = "", video?: { seconds: n
         ? [`The film-maker gave no words, only the video.`]
         : [`The film-maker has nothing particular in mind. Surprise them, within the formula.`]),
     ...(video ? videoLines(video, wanted, [
-      `is the closest to it and the later ones go further away. Each is a new story with the people of the formula:`,
+      ...(lesson
+        ? [`is the closest to it and the later ones go further away. Each explains something else, or the same thing from another side:`]
+        : [`is the closest to it and the later ones go further away. Each is a new story with the people of the formula:`]),
       `never the same scenes or lines again, and no real person from it, named or hinted at.`,
     ]) : []),
     ...(moods.length ? [``, `How it should feel: ${moods.join(", ")}. Every idea should plainly give that feeling. "Horror" is eerie and tense, never bloody.`] : []),
@@ -264,10 +270,19 @@ export function ideasPrompt(ask: IdeasAsk, appearance = "", video?: { seconds: n
     ``,
     `Each idea:`,
     `- "title": three to seven words that make somebody curious.`,
-    `- "idea": two or three plain sentences, at most fifty words: who wants what, what goes wrong, and the surprise at`,
-    `  the end. Say the surprise outright, since the writer needs it. Something particular that can be drawn, not a theme.`,
-    `- It has to work with the formula's own people, by their names, and fit in the length.`,
-    `- The ${HOW_MANY} are really different from each other: another place, another problem, another ending.`,
+    ...(lesson
+      ? [
+          `- "idea": two or three plain sentences, at most fifty words: the thing, what is puzzling or goes wrong, and the true reason or`,
+          `  fix. Say the answer outright, since the writer needs it. One particular thing that can be built and moved in 3D, not a theme.`,
+          `- It is true, as far as you are certain: how it really works. Nothing doubtful, no invented numbers.`,
+          `- The ${HOW_MANY} are really different from each other: another thing, another kind of reason.`,
+        ]
+      : [
+          `- "idea": two or three plain sentences, at most fifty words: who wants what, what goes wrong, and the surprise at`,
+          `  the end. Say the surprise outright, since the writer needs it. Something particular that can be drawn, not a theme.`,
+          `- It has to work with the formula's own people, by their names, and fit in the length.`,
+          `- The ${HOW_MANY} are really different from each other: another place, another problem, another ending.`,
+        ]),
     `- Original. No real living people, no brands, nothing graphic and nothing political.`,
     ``,
     `Write them in ${wanted ? "the language the film-maker used above" : spokenIn(ask as CartoonRequest)}, in everyday words.`,
@@ -301,7 +316,7 @@ export async function thinkOfIdeas(asked: IdeasAsk): Promise<Ideas> {
   const request = settled({ ...rest, idea: "" });
   const appearance = await lookFor(request.appearance, request.cast);
   const got = video ? await seenIn(video) : undefined;
-  const films = (await Promise.all([ideasMade("toon"), ideasMade("cutout")])).flat();
+  const films = (await Promise.all([ideasMade("toon"), ideasMade("cutout"), ideasMade("explain3d")])).flat();
   const sent = (Array.isArray(not) ? not : []).filter((one) => typeof one === "string");
   const ideas = await askNew(
     [...films, ...sent],

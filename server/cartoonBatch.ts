@@ -46,6 +46,7 @@ import {
 } from "./cartoon.ts";
 import { formulaOf, type Formula } from "./cartoonCast.ts";
 import { checkOwn, type OwnFormula } from "./cartoonOwn.ts";
+import { readPromo, type Promo } from "./cartoonPromo.ts";
 import type { RoleVoices } from "./cartoonRoles.ts";
 import { fromTheLimit, LimitReached, type Log } from "./skill.ts";
 import { wasPaused } from "./jobs.ts";
@@ -86,6 +87,8 @@ export interface CartoonIdea {
   voices?: RoleVoices;
   /** What that script calls the main character, when the rest of the list says another name. */
   character?: string;
+  /** What is promoted in it, when the rest of the list is told a way that has no room for it. */
+  promo?: Promo;
 }
 
 export interface CartoonBatchRequest extends CartoonSettings {
@@ -113,6 +116,7 @@ export function pickCartoonIdeas(list: unknown): CartoonIdea[] {
         ...(typeof given.character === "string" && given.character.trim() ? { character: given.character.trim() } : {}),
         ...(given.formula ? { formula: formulaOf(given) } : {}),
         ...(given.formula && given.voices ? { voices: given.voices } : {}),
+        ...(given.formula && readPromo(given.promo) ? { promo: readPromo(given.promo) } : {}),
         // An own formula that did not arrive whole is an error, not another formula.
         ...(given.formula === "own" ? { formula: "own" as const, own: checkOwn(given.own) } : {}),
       };
@@ -145,6 +149,7 @@ export interface BatchIdea {
   voices?: RoleVoices;
   /** What that script calls the main character. */
   character?: string;
+  promo?: Promo;
   /** Why it did not come out, for the one case where that is final. */
   why?: string;
 }
@@ -418,6 +423,7 @@ async function carryOn(
               own: entry.formula ? entry.own : list.settings.own,
               voices: (entry.formula && entry.voices) || list.settings.voices,
               character: entry.character ?? list.settings.character,
+              promo: entry.promo ?? list.settings.promo,
             },
             filmId,
             log,

@@ -82,6 +82,21 @@ export function withEnding(ass: string, seconds: number, language: string | unde
   return `${ass.replace(/\n\[Events\]/, () => `${style}\n\n[Events]`).trimEnd()}\n${events.join("\n")}\n`;
 }
 
+/** What whoever builds a 3D explainer is told about it. */
+export const endingFor3d = (frames: number, quiet: number): string[] => {
+  if (!quiet) return [];
+  const from = frames - quiet, closes = frames - Math.round(CLOSES * 30);
+  return [
+    ``,
+    `## The ending`,
+    ``,
+    `The last word is over at frame ${from}. Frames ${from} to ${frames - 1} have nobody speaking, and they are why the film does not stop dead.`,
+    `Stay in the last scene: the thing goes on working, slows or comes to rest, and the camera eases back to show all of it, near`,
+    `the middle and a little above it. Take titles and numbers away by frame ${closes - 6}: a circle closes on the picture from frame ${closes} with`,
+    `"The End" on it, laid on by \`tools/finish.sh\`. Do not draw that yourself, but do draw the frames under it. The music rests by itself.`,
+  ];
+};
+
 /** What the animator is told about it. */
 export const endingRules = (frames: number, quiet: number): string[] => {
   if (!quiet) return [];

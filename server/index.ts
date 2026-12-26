@@ -10,8 +10,8 @@ import { mkdir } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { env, readConfig, CARTOON_DIR, EXPLAINER_DIR, MOTION_DIR, PICTURE_DIR, VIDEO_DIR, WORK_DIR } from "./config.ts";
-import { whyNotUsable } from "./deliver.ts";
+import { env, readConfig, CARTOON_DIR, EXPLAINER_DIR, MOTION_DIR, PICTURE_DIR, PROMO_DIR, VIDEO_DIR, WORK_DIR } from "./config.ts";
+import { whyNotUsable, wasMade, whereIs } from "./deliver.ts";
 import { askJson } from "./llm.ts";
 import { NicheSchema, researchPrompt, type Script } from "./prompts.ts";
 import { listVoices, speak } from "./voiceStudio.ts";
@@ -34,6 +34,7 @@ import * as runs from "./runs.ts";
 import { fillInCosts } from "./shortCost.ts";
 import * as unfinishedCartoons from "./cartoonResume.ts";
 import * as cartoonLists from "./cartoonBatch.ts";
+import { coverFilm } from "./cover.ts";
 import * as cartoonPreview from "./cartoonPreview.ts";
 import { canDrawWide, makeWide } from "./cartoonWide.ts";
 import { revoice, voicesNow, type RevoiceAsk, type VoicesNow } from "./cartoonRevoice.ts";
@@ -43,6 +44,7 @@ import { forgetVideo, placeForVideo, thinkOfIdeas, type IdeasAsk } from "./carto
 import { checkShortIdeas, shortIdeasMade, thinkOfShorts, type ShortIdeasAsk } from "./shortIdeas.ts";
 import { castList, castMatches, removeCast, renameCast, searchCast } from "./castStore.ts";
 import { DEFAULT_CHARACTER } from "./cartoonCast.ts";
+import { keepPicture } from "./cartoonPromo.ts";
 import { styleOf } from "./cutoutLook.ts";
 import * as waitingOnTheLimit from "./cartoonWatch.ts";
 import { narrate, type VoiceRequest } from "./explainer/voice.ts";
@@ -109,6 +111,13 @@ await app.register(fastifyStatic, {
 await app.register(fastifyStatic, {
   root: EXPLAINER_DIR,
   prefix: "/explainers/",
+  decorateReply: false,
+});
+// Pictures of what cartoons promote.
+await mkdir(PROMO_DIR, { recursive: true });
+await app.register(fastifyStatic, {
+  root: PROMO_DIR,
+  prefix: "/promo/",
   decorateReply: false,
 });
 // Cartoon shorts, and the voiceover each one was cut to.
@@ -500,8 +509,8 @@ app.get("/api/videos/:file/path", async (request, reply) => {
     return reply.code(400).send({ error: "Bad filename." });
   }
   const full = path.join(VIDEO_DIR, file);
-  if (!existsSync(full)) return reply.code(404).send({ error: "No such file." });
-  return { path: full };
+  if (!existsSync(full)) return reply.code(404).send({ error: wasMade(full) ? "This video was moved or renamed in your folder, so the app cannot find it." : "No such file." });
+  return { path: await whereIs(full) };
 });
 
 
@@ -923,6 +932,8 @@ app.get("/api/cartoons", async (request) => {
   const all = (await cartoons.list()).filter((one) => styleOf(one) === style);
   const { with: open } = request.query as { with?: string };
   return {
+    // So the page can tell this from an engine that knows only the older kinds.
+    style,
     shortest: cartoons.SHORTEST,
     longest: cartoons.longestFor({ style }),
     ...paged(all, request.query),
@@ -1081,6 +1092,15 @@ app.delete("/api/cast/:id", async (request, reply) => {
   }
 });
 
+/** The picture for the banner of what a cartoon promotes. See cartoonPromo.ts. */
+app.post("/api/cartoon/promo", { bodyLimit: 12 << 20 }, async (request, reply) => {
+  try {
+    return await keepPicture((request.body as { picture?: unknown } | null)?.picture);
+  } catch (e) {
+    return reply.code(400).send({ error: (e as Error).message });
+  }
+});
+
 /** One frame of the main character, to look at before making a film with them. */
 app.post("/api/cartoon/character", { bodyLimit: 12 << 20 }, async (request, reply) => {
   const body = (request.body ?? {}) as cartoonPreview.PreviewRequest;
@@ -1215,6 +1235,8 @@ app.get("/api/cartoons/unfinished", async (request) => {
    * happen, which is worse than not saying.
    */
   return {
+    // Said back, so a page can tell an engine that knows the style from one that ignored it.
+    style,
     auto: await waitingOnTheLimit.autoOn(),
     items: await Promise.all(
       items.map(async (item) => ({
@@ -1277,7 +1299,24 @@ app.post("/api/cartoon/:id/wide", async (request, reply) => {
   }
   const config = await readConfig();
   if (!config.ffmpeg.ok) return reply.code(503).send({ error: config.ffmpeg.detail });
-  const job = queue.create(`${film.title} (16:9)`.slice(0, 90), (_id, log, signal) => makeWide(id, log, signal));
+  const job = queue.create(`${film.title} (16:9)`.slice(0, 90), (_id, log, signal) =>
+    cartoons.whileMaking(id, async () => {
+      const made = await makeWide(id, log, signal);
+      // One from before there were covers gets them when they are asked for: that takes Claude, and this does not.
+      return film.covers ? coverFilm(made, log, signal) : made;
+    }));
+  return { jobId: job.id };
+});
+
+/** New covers for a finished film, and the first ones for a film from before there were any. See cover.ts. */
+app.post("/api/cartoon/:id/cover", async (request, reply) => {
+  const { id } = request.params as { id: string };
+  const film = (await cartoons.list()).find((one) => one.id === id);
+  if (!film) return reply.code(404).send({ error: "There is no such film in the library." });
+  if (cartoons.beingMade(id)) return reply.code(409).send({ error: "This film is still being worked on. Make its cover when that is done." });
+  const config = await readConfig();
+  if (!config.ffmpeg.ok) return reply.code(503).send({ error: config.ffmpeg.detail });
+  const job = queue.create(`${film.title} (cover)`.slice(0, 90), (_id, log, signal) => cartoons.whileMaking(id, () => coverFilm(film, log, signal, true)));
   return { jobId: job.id };
 });
 
@@ -1339,8 +1378,8 @@ app.get("/api/cartoons/:file/path", async (request, reply) => {
     return reply.code(400).send({ error: "Bad filename." });
   }
   const full = path.join(CARTOON_DIR, file);
-  if (!existsSync(full)) return reply.code(404).send({ error: "No such file." });
-  return { path: full };
+  if (!existsSync(full)) return reply.code(404).send({ error: wasMade(full) ? "This video was moved or renamed in your folder, so the app cannot find it." : "No such file." });
+  return { path: await whereIs(full) };
 });
 
 /* ── Facebook and TikTok ─────────────────────────────────────────────────

@@ -6,6 +6,7 @@
  * nothing to corrupt, and a video stays playable even if this app is deleted.
  */
 
+import { coverFiles } from "./cover.ts";
 import { readdir, readFile, unlink } from "node:fs/promises";
 import path from "node:path";
 import { VIDEO_DIR } from "./config.ts";
@@ -42,6 +43,7 @@ export async function remove(id: string): Promise<boolean> {
   if (!item) return false;
   const files = [item.file, item.srt, item.file.replace(/\.mp4$/, ".json")];
   if (item.thumb) files.push(item.thumb);
+  files.push(...coverFiles(item.file.replace(/\.mp4$/, "")));
   for (const file of files) {
     await unlink(path.join(VIDEO_DIR, file)).catch(() => undefined);
   }

@@ -28,6 +28,7 @@ import words as W
 from engine import hexc, ease, back_out, clamp, lerp, rrect, stroke, fs, poly, pop, shadow_rect, S, LINE
 from places import PLACES
 import scenery
+import banner
 
 CREAM, INKY = (0.99, 0.985, 0.96), (0.1, 0.07, 0.1)
 
@@ -100,6 +101,7 @@ class Stage:
         if captions == "off":
             self.band = (self.h, self.h)
         self.middle = middle
+        self.panel = 0      # the shape of the banner of what the film promotes, once there is one
         self.up = self.feet - 235 - 800      # how far the floor is below where the places were drawn
 
 
@@ -117,6 +119,7 @@ def stand(st, shot, cast):
     names = [p["who"] for p in people]; hold = P.holder({"people": people})
     board = any(o["kind"] in ("list", "swap") for o in shot["shows"])
     x0, x1 = (0.5*st.w, 0.98*st.w) if board and not st.tall else (0.02*st.w, 0.98*st.w)
+    if shot.get("banner") == "front" and not banner.over(st): x0, x1 = 0.02*st.w, banner.box(st)[0] - 0.015*st.w
     under = {p["who"] for p in people if p.get("under")}; stages = [(0.0, frozenset(under))]
     for a in shot["acts"]:
         if a.get("move") not in ("under", "out") or a["who"] not in names or not hold or a["who"] == hold: continue
@@ -142,6 +145,10 @@ def stand(st, shot, cast):
         size = min(size, (x1 - x0)/(sum(map(least, gs)) if len(gs) > 1 or close else 260))
         if close: size = min(size, (st.feet - st.top - 170)/(tallest + 24 + 90*1.6))
     if board and st.tall: size = min(size, 1.2)
+    if shot.get("banner") == "front" and banner.over(st):      # Under the panel, with room for a sign when there is one.
+        signs = [m["h"] for m in (measure(st, o) for o in shot["shows"] if o["kind"] != "fall") if m]
+        room = min(330, max(signs) + 60) if signs else 24
+        size = min(size, (st.feet - banner.box(st)[3] - room)/(tallest + (24 + 90*1.6 if any(close for _, close in stages) else 0)))
 
     paths, roof = {w: [] for w in names}, []
     for t, close in stages:
@@ -209,6 +216,8 @@ def zoomed(st, shot, folk, lt):
     """The camera now: (scale, the point it holds, where that point goes)."""
     dur = max(0.1, shot["t1"] - shot["t0"]); k = ease(lt/dur)
     move, who = shot.get("camera", "in"), shot.get("on")
+    if shot.get("banner") == "front":      # Held still enough to be read, and never so close that it is cut off.
+        return lerp(1.0, 1.02, k), st.w/2, st.feet*0.9, st.w/2, st.feet*0.9
     one = next((p for p in folk if p["who"] == who), folk[0] if len(folk) == 1 else None)
     if move == "close" and one and not st.middle:
         z = 1.34 + 0.08*k
@@ -370,6 +379,7 @@ def lay_out(st, shot, folk):
         a, b = to_screen(cam0, along(p, 0)[0], fy), to_screen(cam1, along(p, mid*2)[0], fy); z = max(cam0[0], cam1[0])
         faces[p["who"]] = (min(a[0], b[0]) - r*z, min(a[1], b[1]) - (fy - p["top"])*z, max(a[0], b[0]) + r*z, max(a[1], b[1]) + 62*p["s"]*z)
     blocked = [(0, st.band[0], st.w, st.band[1])]
+    if shot.get("banner") == "front": blocked += [banner.box(st)]*4      # Rather over anything else than over what is promoted.
     for lt, cam in ((0, cam0), (mid*2, cam1)):
         for x, half, rim, top in roofs(st, folk, lt):
             a, b = to_screen(cam, x - half, top), to_screen(cam, x + half, rim); blocked.append((*a, *b))
@@ -568,6 +578,8 @@ def lying(c, st, shot):
 class Film:
     def __init__(self, a):
         self.st = Stage(a.shape, a.captions); self.p = P.load(a.plan, a.timing, a.words)
+        self.banner = banner.Banner(self.p["promo"], os.path.dirname(os.path.abspath(a.plan))) if self.p.get("promo") else None
+        if self.banner: self.st.panel = self.banner.panel
         self.cast = {k: dressed(v) for k, v in self.p["cast"].items()}
         self.loud = listen(a.voice); self.shots = []
         for s in self.p["shots"]:
@@ -578,10 +590,13 @@ class Film:
         lt = t - s["t0"]; surf = cairo.ImageSurface(cairo.FORMAT_RGB24, st.w, st.h); c = cairo.Context(surf)
         cam = zoomed(st, s, folk, lt); z, fx, fy, sx, sy = cam; m = E.MOODS.get(s.get("time"), E.MOODS["day"])
         c.save(); zz = 1 + (z - 1)*0.62; c.translate(lerp(fx, sx, 0.62), lerp(fy, sy, 0.62)); c.scale(zz, zz); c.translate(-fx, -fy + st.up)
-        PLACES.get(s["place"], PLACES["village"])(c, t, m, st.up); scenery.draw(c, t, m, st.up, s["scenery"]); c.restore()
+        PLACES.get(s["place"], PLACES["village"])(c, t, m, st.up); scenery.draw(c, t, m, st.up, s["scenery"])
+        if self.banner and s["banner"] == "back": self.banner.behind(c, st)
+        c.restore()
         c.save(); c.translate(sx, sy); c.scale(z, z); c.translate(-fx, -fy)
         if "puddle" in s["scenery"]: puddle(c, st, t)
         lying(c, st, s)
+        if self.banner and s["banner"] == "front": self.banner.front(c, st)
         # Whoever holds an umbrella for others stands in front of them, so that nobody hides the pole.
         for p in sorted(folk, key=lambda p: (down(p, s, lt), any(one for _, one in p["roof"] or []))): draw_person(c, st, s, p, t, lt, self.loud)
         for o in shows:

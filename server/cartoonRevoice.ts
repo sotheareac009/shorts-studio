@@ -15,7 +15,7 @@ import path from "node:path";
 import { cartoonSetting, plainIn, whileMaking, type CartoonRequest, type CartoonResult } from "./cartoon.ts";
 import { DEFAULT_CHARACTER, formulaOf } from "./cartoonCast.ts";
 import { cutOf, makeInLanguage } from "./cartoonLanguages.ts";
-import { peopleOf, talksIn } from "./cartoonOwn.ts";
+import { narratorOf, peopleOf } from "./cartoonOwn.ts";
 import { tagFor, tellerOf, type RoleVoices } from "./cartoonRoles.ts";
 import { workFolder } from "./cartoonResume.ts";
 import type { CartoonVoice, Timed } from "./cartoonVoice.ts";
@@ -23,6 +23,7 @@ import { makeWide, wideId } from "./cartoonWide.ts";
 import { CARTOON_DIR } from "./config.ts";
 import { canRedraw } from "./cutout.ts";
 import { styleOf } from "./cutoutLook.ts";
+import { handOver } from "./cover.ts";
 import { deliver } from "./deliver.ts";
 import { readJson, writeJson } from "./dub.ts";
 import type { Log } from "./skill.ts";
@@ -173,7 +174,7 @@ async function again(film: Film, drawn: Film, ask: RevoiceAsk, log: Log, signal?
       spokenIn: drawn.language ?? language,
       language,
       title: film.title,
-      voice: talksIn(request) ? tellerOf(request.voice, request.voices) : request.voice,
+      voice: narratorOf(request),
       voices: request.voices,
       people: peopleOf(request),
       plain: plainIn(request, film.script),
@@ -185,6 +186,7 @@ async function again(film: Film, drawn: Film, ask: RevoiceAsk, log: Log, signal?
       shape: film.shape ?? "tall",
       setting: cartoonSetting(request),
       redraw: flat,
+      lesson: styleOf(film) === "explain3d",
       again: { lines: mine.phrases.map((one) => one.text), into, signs: existsSync(signs) },
     },
     log,
@@ -203,6 +205,7 @@ async function again(film: Film, drawn: Film, ask: RevoiceAsk, log: Log, signal?
     ...film, file: got.file, voice: got.voice, seconds: got.seconds, bytes: got.bytes, created: Date.now(), request,
   };
   if (request.saveTo?.trim()) result.saved = await deliver(request.saveTo, CARTOON_DIR, { title: film.title, file: got.file }, log);
+  if (film.covers) await handOver(film.covers, CARTOON_DIR, result.saved).catch(() => {});
   await writeJson(metaFile(film.id), result);
   return result;
 }

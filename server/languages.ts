@@ -13,7 +13,7 @@
  * and the rest carry on, exactly the way a batch treats one bad idea.
  */
 
-import { existsSync } from "node:fs";
+import { wasMade } from "./deliver.ts";
 import path from "node:path";
 import { VIDEO_DIR } from "./config.ts";
 import type { Script } from "./prompts.ts";
@@ -48,7 +48,7 @@ export interface Kept {
 
 /** Finished, and not deleted from the library since. */
 export const stillThere = (video: RenderResult | undefined) =>
-  !!video?.file && existsSync(path.join(VIDEO_DIR, video.file));
+  !!video?.file && wasMade(path.join(VIDEO_DIR, video.file));
 
 /** Past this it is an afternoon of rendering and almost certainly a slip. */
 export const MOST_LANGUAGES = 6;

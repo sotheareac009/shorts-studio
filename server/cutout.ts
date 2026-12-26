@@ -24,6 +24,7 @@ import type { CaptionPosition } from "./captions.ts";
 import { framesSaid } from "./cartoonCost.ts";
 import type { Shape } from "./cartoonShape.ts";
 import { SIZE } from "./cartoonShape.ts";
+import { planStand, type Promo } from "./cartoonPromo.ts";
 import type { Spoken, Timed } from "./cartoonVoice.ts";
 import { CARTOON_KIT, CUTOUT_KIT } from "./config.ts";
 import { drawer, FILM } from "./cutoutLook.ts";
@@ -154,6 +155,8 @@ export interface Film {
   captions: "off" | CaptionPosition;
   setting: Record<string, string>;
   python: string;
+  /** What the film promotes, for the banner in it. */
+  promo?: Promo;
   log: Log;
   signal?: AbortSignal;
   /** Told what the planning cost as soon as it is known, so a stop after it does not lose the count. */
@@ -196,7 +199,7 @@ export async function lookOver(film: Pick<Film, "work" | "title" | "language" | 
       await rm(dir, { recursive: true, force: true });
       await run(python, [FILM, "sheets", "--plan", file, "--timing", timing, "--out", dir, "--shape", shape, "--captions", captions, "--at", `${from},${to}`], CUTOUT_KIT, "The test pictures", { signal });
       const pictures = await Promise.all((await readdir(dir)).sort().map(async (one) => ({ type: "image/jpeg" as const, data: (await readFile(path.join(dir, one))).toString("base64") })));
-      const got = await askJson(checkPrompt({ title, language, lines, from, to, names, shots, again: round > 0 }), Checked, { timeoutMs: 8 * 60_000, pictures });
+      const got = await askJson(checkPrompt({ title, language, lines, from, to, names, shots, again: round > 0, promo: plan.promo }), Checked, { timeoutMs: 8 * 60_000, pictures });
       if (signal?.aborted) throw new Error("Cancelled.");
       const fixes = got.shots.filter((one) => shots.some((s) => s.from === one.from));
       if (!fixes.length) break;
@@ -225,15 +228,17 @@ export async function lookOver(film: Pick<Film, "work" | "title" | "language" | 
 
 /** Plan, draw and score one film in its folder. What is there already is used. The encode is left in `out/`. */
 export async function animateCutout(film: Film): Promise<void> {
-  const { work, title, language, said, people, free, shape, captions, setting, python, log, signal, paid } = film;
+  const { work, title, language, said, people, free, shape, captions, setting, python, log, signal, paid, promo } = film;
   const plan = planFile(work);
   const timing = path.join(work, "work", "phrases.json");
   await drawer(log);
   if (!existsSync(plan)) {
     log(`Planning the scenes for ${said.phrases.length} lines…`);
     const { got, failed, spent } = await counted(async () => {
+      const stand = promo && (await planStand(path.dirname(plan), promo, said.phrases.map((one) => one.text)));
       const begun = (await readJson<Plan & { planned: number }>(partFile(work))) ?? undefined;
-      return writePlan({ title, language, lines: said.phrases, people, free, log, signal, begun, keep: (part) => writeJson(partFile(work), part) });
+      const made = await writePlan({ promo: stand, title, language, lines: said.phrases, people, free, log, signal, begun, keep: (part) => writeJson(partFile(work), part) });
+      return stand ? { ...made, promo: stand } : made;
     });
     if (spent) await paid(spent);
     if (!got) throw failed;

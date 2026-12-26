@@ -36,6 +36,7 @@ import path from "node:path";
 import { z } from "zod";
 import { drawFrames, makeSound, planFile, tidyUp, translateSigns } from "./cutout.ts";
 import { CARTOON_DIR, CARTOON_KIT } from "./config.ts";
+import { drawAgain, translateWords } from "./explain3d.ts";
 import type { CaptionPosition } from "./captions.ts";
 import type { Shape } from "./cartoonShape.ts";
 import { duration } from "./ffmpeg.ts";
@@ -215,6 +216,8 @@ export function translatePrompt(
    */
   character?: string,
   people: People = USUAL_PEOPLE,
+  /** The name of what the film promotes, which is the same in every language. */
+  keep?: string,
 ): string {
   const { counts } = speakingRate(to);
   // Short enough to sit inside the brackets on every line; the aside about
@@ -249,6 +252,7 @@ export function translatePrompt(
           `them by that name. Keep whichever pronoun the original uses.`,
         ]
       : []),
+    ...(keep ? [``, `"${keep}" is the name of a real product or service. Write it exactly like that wherever it is said; it is not translated.`] : []),
     ...(title
       ? [
           ``,
@@ -285,11 +289,12 @@ export async function translateLines(
   title?: string,
   character?: string,
   people: People = USUAL_PEOPLE,
+  keep?: string,
 ): Promise<{ title?: string; lines: string[] }> {
   log(`Translating ${lines.length} lines into ${to}…`);
   const drawn = lines.reduce((sum, line) => sum + line.seconds, 0);
   const got = await askJson(
-    translatePrompt(lines, from, to, title, character, people),
+    translatePrompt(lines, from, to, title, character, people, keep),
     /*
      * Both rules are checked in the schema rather than after it, so askJson's
      * own retry does the arguing: the model is handed its own answer and the
@@ -470,6 +475,10 @@ export interface AnotherLanguage {
   shape?: Shape;
   /** A 2D animation: drawn again from its plan, to this voice and with its own words, rather than cut from frames. */
   redraw?: boolean;
+  /** A 3D explainer: when its picture has words in it, another language is drawn again with them translated. */
+  lesson?: boolean;
+  /** The name of what the film promotes, kept as it is. */
+  keep?: string;
   /** The words it has already, for another voice and not another language: nothing is translated. */
   again?: { lines: string[]; /** Its folder, kept so that lines already spoken are not spoken twice. */ into: string; signs: boolean };
   /** Mix levels for the kit's mixer to read. See `mixSetting` in cartoon.ts. */
@@ -533,6 +542,7 @@ export async function makeInLanguage(
     ask.title,
     ask.character,
     ask.people,
+    ask.keep,
   );
   const lines = told.lines;
   const title = told.title || ask.title;
@@ -576,6 +586,22 @@ export async function makeInLanguage(
     await makeSound({ plan, timing, voice: said.file, into: here, python: await pickPython(), setting: ask.setting ?? {}, log, signal });
     return encoded(1, 1);
   }
+  const translated = ask.lesson && (ask.again
+    ? ask.again.signs
+    : await translateWords(work, here, ask.spokenIn, language, ask.was.map((one, i) => ({ was: one.text, now: lines[i] })), log));
+  if (translated) {
+    const page = path.join(here, "page");
+    await rm(page, { recursive: true, force: true });
+    const drawn = await drawAgain({ work, from: here, page, shape: ask.shape ?? "tall", log, signal });
+    await rm(path.join(here, "frames"), { recursive: true, force: true });
+    await rename(drawn, path.join(here, "frames"));
+    await rm(page, { recursive: true, force: true });
+    await sound();
+    const made = await encoded(1, 1);
+    // Drawn again whenever they are wanted, so they are not worth the room.
+    await rm(path.join(here, "frames"), { recursive: true, force: true });
+    return made;
+  }
   const frames = await findFrames(work);
   const stretch = stretchOf(ask.was, said.phrases);
   const most = Math.max(...stretch);
@@ -609,20 +635,23 @@ export async function makeInLanguage(
   // 4. the sound, re-made against the new timings — the story's own cue table
   // is in audio.py and it reads work/phrases.json, so the cues move with the
   // lines instead of being nailed to the first language's clock.
-  if (signal?.aborted) throw new Error("Cancelled.");
-  const py = await pickPython();
-  log("Re-making the music and the effects to the new timings…");
-  // The project's own `audio.py`, because its cue table was written for this
-  // story — but the kit's `mix.py`, because the levels are not this story's
-  // business, and a film set up before a level was fixed should not be
-  // re-mixed with whatever the mixer happened to do back then.
-  await run(py, [path.join(work, "audio", "audio.py"), "--work", path.join(here, "work"), "--out", here],
-    here, "the score", log, ask.setting);
-  await run(py, [path.join(CARTOON_KIT, "audio", "mix.py"), said.file,
-    path.join(here, "music.wav"), path.join(here, "sfx.wav"), "-o", path.join(here, "mix.wav")],
-    here, "the mix", log, ask.setting);
-
+  await sound();
   return encoded(most, least);
+
+  async function sound(): Promise<void> {
+    if (signal?.aborted) throw new Error("Cancelled.");
+    const py = await pickPython();
+    log("Re-making the music and the effects to the new timings…");
+    // The project's own `audio.py`, because its cue table was written for this
+    // story — but the kit's `mix.py`, because the levels are not this story's
+    // business, and a film set up before a level was fixed should not be
+    // re-mixed with whatever the mixer happened to do back then.
+    await run(py, [path.join(work, "audio", "audio.py"), "--work", path.join(here, "work"), "--out", here],
+      here, "the score", log, ask.setting);
+    await run(py, [path.join(CARTOON_KIT, "audio", "mix.py"), said.file,
+      path.join(here, "music.wav"), path.join(here, "sfx.wav"), "-o", path.join(here, "mix.wav")],
+      here, "the mix", log, ask.setting);
+  }
 
   // 5. the film
   async function encoded(most: number, least: number): Promise<MadeAgain> {

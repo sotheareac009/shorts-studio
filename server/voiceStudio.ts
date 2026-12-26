@@ -79,6 +79,9 @@ export interface Check {
 }
 
 export class VoiceError extends Error {}
+/** It tried to speak the line and something broke, which another try can get past: no two takes are the same. */
+class TakeFailed extends VoiceError {}
+const TAKES = 3;
 
 /**
  * What to call the film a line belongs to.
@@ -223,13 +226,14 @@ export async function waitForVoice(
 /** Speak one line and save it to `file`, waiting out a brief engine outage. */
 export function speak(text: string, file: string, options: SpeakOptions): Promise<Spoken> {
   return serialize(async () => {
-    let outages = 0;
+    let outages = 0, takes = 0;
     const began = Date.now();
     for (;;) {
       try {
         return await speakOnce(text, file, options);
       } catch (e) {
         const error = e as Error;
+        if (error instanceof TakeFailed && ++takes < TAKES) continue;
         // A refusal is final. The two things worth waiting out are "the
         // engine is not there", which gets a minute, and "the model is still
         // loading", which gets its own much longer budget — see `LOADING_MS`.
@@ -264,7 +268,7 @@ function speakOnce(text: string, file: string, options: SpeakOptions): Promise<S
     });
     if (!res.ok) {
       const detail = await res.text().catch(() => "");
-      throw new VoiceError(
+      throw new (res.status === 500 ? TakeFailed : VoiceError)(
         res.status === 503
           ? "Voice Studio is still loading its model."
           : `Voice Studio refused the line (${res.status}): ${detail.slice(0, 200)}`,

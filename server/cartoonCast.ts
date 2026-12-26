@@ -57,12 +57,14 @@ export function nameIn(character: string, language: string): string {
  * with nobody carried over from the last film and no rule about how they act.
  * `test`: a copy of the first to try changes on; see cartoonFormulaTest.ts.
  * `own`: one somebody wrote, which comes with the request; see cartoonOwn.ts.
+ * `voiced`: `character` with a voice picked for somebody in it. A name of its
+ * own because every older `character` request carries voices nobody picked.
  */
-export type Formula = "character" | "skill" | "test" | "own";
+export type Formula = "character" | "skill" | "test" | "own" | "voiced";
 
 /** Anything not known is the channel's own, as every older film was. */
 export const formulaOf = (request: { formula?: unknown; own?: unknown }): Formula =>
-  request.formula === "skill" || request.formula === "test" || (request.formula === "own" && request.own)
+  request.formula === "skill" || request.formula === "test" || request.formula === "voiced" || (request.formula === "own" && request.own)
     ? (request.formula as Formula)
     : "character";
 

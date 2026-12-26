@@ -24,7 +24,8 @@ import { FPS, writeCaptions, type Timed } from "./cartoonVoice.ts";
 import { CARTOON_DIR, CARTOON_KIT, FONT_DIR } from "./config.ts";
 import { canRedraw, drawFrames, planFile } from "./cutout.ts";
 import { styleOf } from "./cutoutLook.ts";
-import { deliver } from "./deliver.ts";
+import { drawAgain } from "./explain3d.ts";
+import { deliver, wasMade } from "./deliver.ts";
 import { readJson, writeJson } from "./dub.ts";
 import { duration, ffmpeg } from "./ffmpeg.ts";
 import { wasPaused } from "./jobs.ts";
@@ -63,7 +64,7 @@ async function versionsOf(id: string): Promise<Film[]> {
 /** One older than its film has the voice the film had before. */
 const madeWide = async ({ id, created }: Film): Promise<CartoonResult | null> => {
   const was = await readJson<CartoonResult>(metaFile(wideId(id)));
-  return was?.file && was.created >= created && existsSync(path.join(CARTOON_DIR, was.file)) ? was : null;
+  return was?.file && was.created >= created && wasMade(path.join(CARTOON_DIR, was.file)) ? was : null;
 };
 
 const frameName = (n: number) => `f${String(n).padStart(4, "0")}.jpg`;
@@ -98,6 +99,12 @@ async function setUp(work: string, wide: string): Promise<void> {
   // could use the graphics chip.
   await cp(path.join(CARTOON_KIT, "tools"), path.join(making, "tools"), { recursive: true });
   await symlink(path.join(CARTOON_KIT, "node_modules"), path.join(making, "node_modules"));
+  // A 3D explainer reads the times of its lines from beside its page.
+  if (existsSync(path.join(work, "work", "phrases.json"))) {
+    await mkdir(path.join(making, "work"));
+    await cp(path.join(work, "work", "phrases.json"), path.join(making, "work", "phrases.json"));
+    if (existsSync(path.join(work, "work", "words.json"))) await cp(path.join(work, "work", "words.json"), path.join(making, "work", "words.json"));
+  }
   await turnWide(path.join(making, "web"));
   await run(path.join(CARTOON_KIT, "node_modules", ".bin", "esbuild"), [
     "web/main.ts", "--bundle", "--format=esm", "--outfile=web/bundle.js", "--target=chrome120",
@@ -191,6 +198,28 @@ export async function makeWide(id: string, log: Log = () => {}, signal?: AbortSi
     if (versions.every((one) => made.has(one.id))) await rm(wide, { recursive: true, force: true });
     return all();
   }
+  // A 3D explainer in another language has its own words in the picture, so its wide one is drawn for itself.
+  const own = styleOf(film) === "explain3d" ? todo.filter((one) => existsSync(path.join(cutOf(work, id, one.id), "work", "words.json")) && cutOf(work, id, one.id) !== work) : [];
+  const drawOwn = async () => {
+    for (const one of own) {
+      const page = path.join(wide, `${one.id}-page`);
+      try {
+        const drawn = await drawAgain({ work, from: cutOf(work, id, one.id), page, shape: "wide", log, signal });
+        log(`Encoding the 16:9 version${one.language ? ` in ${one.language}` : ""}…`);
+        made.set(one.id, await encode(one, film, work, wide, log, signal, drawn));
+        await rm(page, { recursive: true, force: true });
+      } catch (e) {
+        if (signal?.aborted && wasPaused(signal))
+          throw new Error("Paused before the 16:9 version was done. Make the 16:9 version of this film again and it carries on from there.");
+        if (signal?.aborted || one.id === id) throw e;
+        log(`  the ${one.language ?? "other"} one did not come out: ${(e as Error).message}`);
+      }
+    }
+    if (versions.every((one) => made.has(one.id))) await rm(wide, { recursive: true, force: true });
+    return all();
+  };
+  const cuts = todo.filter((one) => !own.includes(one));
+  if (!cuts.length) return drawOwn();
   const { w, h } = SIZE.wide;
   // The frames the tall film was encoded from, so the sound fits exactly.
   const total =
@@ -238,7 +267,7 @@ export async function makeWide(id: string, log: Log = () => {}, signal?: AbortSi
   const drawn = await count();
   if (drawn < total) throw new Error(`Only ${drawn} of ${total} frames were drawn. Ask again to draw the rest.`);
 
-  for (const one of todo) {
+  for (const one of cuts) {
     log(`Encoding the 16:9 version${one.language ? ` in ${one.language}` : ""}…`);
     try {
       made.set(one.id, await encode(one, film, work, wide, log, signal));
@@ -248,6 +277,7 @@ export async function makeWide(id: string, log: Log = () => {}, signal?: AbortSi
       log(`  the ${one.language ?? "other"} one did not come out: ${(e as Error).message}`);
     }
   }
+  if (own.length) return drawOwn();
   // About a gigabyte, and minutes to draw again. Kept only while there is
   // something left to make from it.
   if (versions.every((one) => made.has(one.id))) await rm(wide, { recursive: true, force: true });
@@ -319,7 +349,7 @@ async function encode(
   const { size } = await stat(path.join(CARTOON_DIR, file));
 
   // What it cost belongs to the drawing it was made from; this cost nothing.
-  const { request, spent: _spent, also: _also, saved: _saved, ...rest } = one;
+  const { request, spent: _spent, also: _also, saved: _saved, covers: _covers, ...rest } = one;
   const result: CartoonResult = { ...rest, id, file, seconds, bytes: size, created: Date.now(), set: film.id, shape: "wide" };
   const saveTo = film.request?.saveTo?.trim();
   if (saveTo) result.saved = await deliver(saveTo, CARTOON_DIR, { title: `${one.title} 16x9`, file }, log);

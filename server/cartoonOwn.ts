@@ -15,8 +15,9 @@ import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promise
 import path from "node:path";
 import { z } from "zod";
 import { formulaOf, lookFor, lookIn, nameIn, type Formula } from "./cartoonCast.ts";
-import { peopleRules, USUAL_PEOPLE, type People, type Players, type RoleVoices } from "./cartoonRoles.ts";
+import { peopleRules, tagFor, tellerOf, USUAL_PEOPLE, type People, type Players, type Role, type RoleVoices } from "./cartoonRoles.ts";
 import { roomFor } from "./cartoonFormulaTest.ts";
+import type { CartoonVoice } from "./cartoonVoice.ts";
 import { FORMULAS_DIR } from "./config.ts";
 import { askJson, type Picture } from "./llm.ts";
 import { isKhmer } from "./prompts.ts";
@@ -354,7 +355,7 @@ export async function suggestOwn(ask: SuggestAsk, voices: Sounds[]): Promise<Sug
 
 // ── in a film ────────────────────────────────────────────────────────────────
 
-type Told = { formula?: unknown; own?: unknown };
+type Told = { formula?: unknown; own?: unknown; voices?: RoleVoices };
 
 /** A request with its own formula tidied, or an error if it says it has one and does not. */
 export function withOwn<T extends { formula?: Formula; own?: OwnFormula }>(request: T): T {
@@ -410,7 +411,16 @@ export function withMain<
 }
 
 /** Whether people talk in this one. */
-export const talksIn = (request: Told): boolean => ["test", "own"].includes(formulaOf(request));
+export const talksIn = (request: Told): boolean =>
+  ["test", "own"].includes(formulaOf(request)) || (formulaOf(request) === "voiced" && pickedIn(request).length > 0);
+
+/** Who has a voice picked for them, in the main character's own formula. The rest are read by the narrator. */
+export const pickedIn = (request: Told): Role[] =>
+  ["main", ...USUAL_PEOPLE.map((one) => one.key)].filter((who) => request.voices?.[who]?.key);
+
+/** Who tells it: the narrator picked for this formula, where there is one to pick, or the app's voice. */
+export const narratorOf = <T extends Told & { voice: CartoonVoice }>(request: T): CartoonVoice =>
+  talksIn(request) || formulaOf(request) === "voiced" ? tellerOf(request.voice, request.voices) : request.voice;
 
 /** Whether one voice tells the whole of it. */
 export const narratedIn = (request: Told): boolean =>
@@ -473,14 +483,7 @@ export function ownPrompt(ask: {
     `  then "${lead}", then their words. The listener always knows who is speaking.`,
     ...(voiced
       ? [
-          `- The words are given to that person's own voice by finding their name and ${khmer ? `"ថា"` : "the quotation marks"}, so be exact about it:`,
-          `  - Every time somebody speaks, the clause that leads them in begins with their name, spelled as in the list, never`,
-          `    he, she or a relation instead. Somebody they turn to is never named at the start of a clause.`,
-          khmer
-            ? `  - Then a word for speaking, such as សួរ, ឆ្លើយ, និយាយ, ស្រែក or ខ្សឹប, then ថា, one space, and their words.`
-            : `  - Then a word for speaking, then their words between double quotation marks. Use those marks for nothing else.`,
-          `  - The lead is at least four words, so the storyteller has something to say.`,
-          `  - Everything after that, to the end of the paragraph, is what they say. The storyteller goes on in a new paragraph.`,
+          ...leadRules(khmer),
           `  - Never report what somebody said in the storyteller's words. Let them say it.`,
           people.length
             ? `  - ${people.length > 1 ? "At least two of the people speak" : "Both people speak"}, and only people from the list.`
@@ -501,6 +504,35 @@ export function ownPrompt(ask: {
     ``,
     `Answer as JSON: {"title": "five to eight words, curiosity-driven", "script": "the narration"}`,
   ].join("\n");
+}
+
+/** How somebody's words are written, so that `heardLines` can give them to that person's voice. */
+const leadRules = (khmer: boolean): string[] => [
+  `- The words are given to that person's own voice by finding their name and ${khmer ? `"ថា"` : "the quotation marks"}, so be exact about it:`,
+  `  - Every time somebody speaks, the clause that leads them in begins with their name, spelled as in the list, never`,
+  `    he, she or a relation instead. Somebody they turn to is never named at the start of a clause.`,
+  khmer
+    ? `  - Then a word for speaking, such as សួរ, ឆ្លើយ, និយាយ, ស្រែក or ខ្សឹប, then ថា, one space, and their words.`
+    : `  - Then a word for speaking, then their words between double quotation marks. Use those marks for nothing else.`,
+  `  - The lead is at least four words, so the storyteller has something to say.`,
+  `  - Everything after that, to the end of the paragraph, is what they say. The storyteller goes on in a new paragraph.`,
+];
+
+/** Added to the main character's formula when somebody in it has a voice of their own. The story stays that formula's. */
+export function voicedRules(character: string, language: string, voices: RoleVoices): string[] {
+  const khmer = isKhmer(language);
+  const names = pickedIn({ formula: "voiced", voices }).map((who) => tagFor(who, character, language));
+  return [
+    ``,
+    `The storyteller tells it, and these people have voices of their own: ${names.join(", ")}.`,
+    `The people there can be in it. The brackets are only for this list: in the script, write the name without them:`,
+    ...peopleRules(character, language, voices),
+    `- ${names.length > 1 ? `At least two of ${names.join(", ")} speak, and each of them once where there is room` : `${names[0]} speaks at least once`}. Short turns, in everyday words.`,
+    `- Nobody outside that list speaks. A crowd is only told about.`,
+    ...leadRules(khmer),
+    `- An empty line between paragraphs.`,
+    ...(khmer ? KHMER_TOLD : []),
+  ];
 }
 
 /** How a Khmer storyteller sounds, from the film-maker's own rules for a voice that reads what is written. */

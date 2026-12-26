@@ -21,6 +21,7 @@
  * the start.
  */
 
+import { wasMade } from "./deliver.ts";
 import { readdir, rm, stat } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -179,7 +180,7 @@ export async function unfinished(): Promise<Unfinished[]> {
     // are looked at: a film whose extra languages failed has a note, a drawn
     // film, and nothing at all in `work/voice.wav`.
     if (saved.voiced !== false && !spokenStill(id)) continue;
-    const drawn = existsSync(path.join(CARTOON_DIR, `${id}.mp4`));
+    const drawn = wasMade(path.join(CARTOON_DIR, `${id}.mp4`));
     const left = saved.extras.filter((name) => !saved.done.includes(name));
     if (drawn && left.length === 0) {
       // It finished after all. Clean up rather than offer it.

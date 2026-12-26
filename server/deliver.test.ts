@@ -12,10 +12,10 @@
  */
 
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile, readdir, rm } from "node:fs/promises";
+import { lstat, mkdtemp, readFile, rename, writeFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { deliver, expandHome, folderName, whyNotUsable } from "./deliver.ts";
+import { deliver, wasMade, whereIs, expandHome, folderName, whyNotUsable } from "./deliver.ts";
 
 let failed = 0;
 const checks: { name: string; run: () => void | Promise<void> }[] = [];
@@ -157,6 +157,31 @@ check("the same title twice never overwrites the first", async () => {
   }
 });
 
+check("the video is moved, not copied, and the library still plays it", async () => {
+  const from = await mkdtemp(path.join(tmpdir(), "library-"));
+  const into = await mkdtemp(path.join(tmpdir(), "dest-"));
+  try {
+    const at = path.join(from, "a.mp4");
+    await writeFile(at, "video");
+    const folder = (await deliver(into, from, { title: "ព្រិល", file: "a.mp4" }))!;
+    const to = path.join(folder, "ព្រិល.mp4");
+    assert.ok((await lstat(at)).isSymbolicLink(), "the library kept a second copy");
+    assert.ok((await lstat(to)).isFile());
+    assert.equal(await readFile(at, "utf8"), "video");
+    assert.equal(path.basename(await whereIs(at)), "ព្រិល.mp4");
+    // Moved on by the person: gone from here, but never "not made yet".
+    await rename(to, path.join(into, "elsewhere.mp4"));
+    assert.ok(wasMade(at));
+    assert.ok(!wasMade(path.join(from, "never.mp4")));
+    // Thrown away in the app, the person's own is left alone.
+    await rm(at);
+    assert.equal(await readFile(path.join(into, "elsewhere.mp4"), "utf8"), "video");
+  } finally {
+    await rm(from, { recursive: true, force: true });
+    await rm(into, { recursive: true, force: true });
+  }
+});
+
 check("a delivery that cannot happen says so and never throws", async () => {
   const from = await mkdtemp(path.join(tmpdir(), "library-"));
   try {
@@ -167,6 +192,7 @@ check("a delivery that cannot happen says so and never throws", async () => {
     const nowhere = await deliver("/no/such/place/at/all", from, { title: "T", file: "a.mp4" }, log);
     assert.equal(nowhere, undefined);
     assert.match(said.join("\n"), /Not saved to your folder/);
+    assert.ok((await lstat(path.join(from, "a.mp4"))).isFile(), "the only copy left the library");
 
     // The destination is fine but the finished files are not there.
     const into = await mkdtemp(path.join(tmpdir(), "dest-"));

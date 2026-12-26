@@ -78,6 +78,9 @@ def resolve(plan, timing, say=None):
     line = lambda n: lines[max(0, min(last, int(n)))]
     when = lambda one: line(one.get("line", 0))["start"] + max(0, min(1, one.get("at", 0))) * line(one.get("line", 0)).get("spoken", 1)
     tell = lambda text: say.get(text, text) if text else text
+    # The banner of what the film promotes: in front while it is told of, and standing there in that place before and after.
+    promo = plan.get("promo"); told = lambda s: bool(promo) and s["from"] <= promo["to"] and s.get("to", s["from"]) >= promo["from"]
+    stands = {s["place"] for s in plan["shots"] if told(s)}
     shots, given = [], [s for s in plan["shots"] if s["from"] <= last]
     there = standing(plan["shots"]); given = following(given)
     lying, where = [], None
@@ -102,5 +105,5 @@ def resolve(plan, timing, say=None):
         lying = lying[-2:]
         talk = [{"who": l["who"], "a": l["start"], "b": l["start"] + l.get("spoken", l["end"] - l["start"])}
                 for l in lines if l.get("who") and t0 - 0.01 <= l["start"] < t1]
-        shots.append({**s, "scenery": there[s["place"]], "lying": before, "n": n, "t0": t0, "t1": t1, "acts": acts, "shows": sorted(shows, key=lambda o: o["t"]), "talk": talk})
+        shots.append({**s, "scenery": there[s["place"]], "banner": "front" if told(s) else "back" if s["place"] in stands else None, "lying": before, "n": n, "t0": t0, "t1": t1, "acts": acts, "shows": sorted(shows, key=lambda o: o["t"]), "talk": talk})
     return {**plan, "shots": shots, "duration": end, "frames": timing["frames"]}

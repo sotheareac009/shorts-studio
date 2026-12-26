@@ -5,11 +5,13 @@
  * anything a model is shown, and choosing nothing must change nothing.
  */
 import assert from "node:assert/strict";
-import { brief, scriptPrompt, type CartoonRequest } from "./cartoon.ts";
+import { brief, plainIn, scriptPrompt, type CartoonRequest } from "./cartoon.ts";
 import { pickCartoonIdeas } from "./cartoonBatch.ts";
 import { formulaOf } from "./cartoonCast.ts";
 import { translatePrompt } from "./cartoonLanguages.ts";
 import { hurryFor, offTalking } from "./cartoonVoice.ts";
+import { linesHeard } from "./cartoonHeard.ts";
+import { narratorOf, peopleOf, pickedIn, talksIn } from "./cartoonOwn.ts";
 import { castOf, longestExchange, MOODS, playersFor, saidLines, scriptOf, tellerOf, voiceOf } from "./cartoonRoles.ts";
 
 const ask: CartoonRequest = {
@@ -112,3 +114,20 @@ const his = brief(trial, "T", "S", 25, 750, "x.mp4", true, usual);
 assert.ok(his.includes("is `PU_MAO`, in every shot") && !his.includes("is not in this film"));
 assert.ok(briefOf(trial).includes("is not in this film") && !briefOf(trial).includes("already been drawn. Use the drawings"));
 console.log("  ok   the others can be played by somebody already drawn");
+
+const old = { ...ask, formula: "character" as const, voices };
+assert.ok(!talksIn(old), "a film from before a voice could be picked is still told by one");
+const voiced = { ...ask, formula: "voiced" as const, voices: { nephew: { key: "young" }, narrator: { key: "own" } } };
+assert.deepEqual([formulaOf(voiced), talksIn(voiced), pickedIn(voiced)], ["voiced", true, ["nephew"]]);
+assert.equal(narratorOf({ ...voiced, voice: narrator }).key, "own");
+assert.equal(narratorOf({ ...old, voice: narrator, voices: { narrator: { key: "own" } } }).key, "n");
+const wide = scriptPrompt({ ...voiced, language: "Khmer" }, "");
+assert.ok(wide.includes("Escalation") && wide.includes("voices of their own: ក្មួយ.") && wide.includes("ក្មួយ speaks at least once"));
+const alone = { ...voiced, voices: { narrator: { key: "own" } } };
+assert.ok(!talksIn(alone));
+assert.equal(scriptPrompt(alone, ""), scriptPrompt(ask, ""), "another narrator tells the same story");
+const toldSo = "តារាដាំស្រូវ។\n\nក្មួយសើច ហើយសួរថា ពូធ្វើអីហ្នឹង។\n\nមេភូមិងក់ក្បាល ហើយនិយាយថា ចាំមើលទៅ។";
+assert.ok(plainIn(voiced as never, toldSo) && !plainIn(old as never, toldSo));
+const spoken = castOf(linesHeard(toldSo, ask.character!, peopleOf(voiced)), narrator, voiced.voices);
+assert.deepEqual(spoken.filter((one) => one.who).map((one) => [one.who, one.voice.key]), [["nephew", "young"], ["chief", "n"]]);
+console.log("  ok   in the main character's formula only a picked voice makes somebody speak");

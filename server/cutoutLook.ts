@@ -14,9 +14,9 @@ import path from "node:path";
 import { z } from "zod";
 import { CUTOUT_KIT } from "./config.ts";
 
-/** Which of the two ways a film is drawn: the 3D toon world, or flat cut-outs. */
-export type Style = "toon" | "cutout";
-export const styleOf = (one: { style?: unknown } | undefined | null): Style => (one?.style === "cutout" ? "cutout" : "toon");
+/** How a film is drawn: the 3D toon world, flat cut-outs, or a 3D explainer. */
+export type Style = "toon" | "cutout" | "explain3d";
+export const styleOf = (one: { style?: unknown } | undefined | null): Style => (one?.style === "cutout" || one?.style === "explain3d" ? one.style : "toon");
 
 /** Colours come back as "#F4C430", "f4c430", "#fc3" and now and then by name. */
 const NAMED: Record<string, string> = {

@@ -27,6 +27,7 @@ import {
   speakOne,
   type SceneTake,
 } from "./scenes.ts";
+import { coverShort, handOver, type Covers } from "./cover.ts";
 import { drawCover } from "./thumbnail.ts";
 import { piecesFor, timeChunks, toAss, toSrt, type CaptionColours, type CaptionPosition, type CaptionStyle, type Cue } from "./captions.ts";
 import { fitMusic, generateMusic, loudnessOf } from "./music.ts";
@@ -178,6 +179,8 @@ export interface RenderResult {
    * — so it is read as "if there is one", never assumed.
    */
   thumb?: string;
+  /** The pictures to post it with, words and all. See cover.ts. */
+  covers?: Covers;
   title: string;
   /**
    * The folder the person's own copy went into, if one was asked for. Named
@@ -710,6 +713,11 @@ export async function render(
   // The cover, now the video is safely on disk: the first scene's picture,
   // nothing written on it. It cannot fail the render — see thumbnail.ts.
   const thumb = await drawCover(images[0] || undefined, outFile, log);
+  // And the ones to post it with, words and all. See cover.ts.
+  const covers = await coverShort({
+    pictures: images, title: request.script.title, script: request.script.scenes.map((scene) => scene.text).join("\n"),
+    language: request.language?.trim() || "Khmer", dir: VIDEO_DIR, name: path.basename(outFile, ".mp4"),
+  }, log, signal);
 
   const result: RenderResult = {
     id,
@@ -724,6 +732,7 @@ export async function render(
     file: path.basename(outFile),
     srt: path.basename(finalSrt),
     thumb,
+    covers,
     title: request.script.title,
     set: request.set?.trim() || undefined,
     language: request.language?.trim() || undefined,
@@ -744,6 +753,7 @@ export async function render(
   // the library remembers where the copy went.
   if (request.saveTo?.trim()) {
     result.saved = await deliver(request.saveTo, VIDEO_DIR, result, log);
+    if (covers) await handOver(covers, VIDEO_DIR, result.saved).catch(() => {});
   }
 
   await writeFile(

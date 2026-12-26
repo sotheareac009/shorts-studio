@@ -13,6 +13,7 @@
 import { z } from "zod";
 import type { Timed } from "./cartoonVoice.ts";
 import { LOOK_GUIDE, LookSchema, type Look } from "./cutoutLook.ts";
+import type { PlannedPromo } from "./cartoonPromo.ts";
 import { askJson } from "./llm.ts";
 
 export const PLACES = ["home", "kitchen", "bedroom", "office", "shop", "school", "street", "market", "village", "field", "river", "forest", "pagoda", "roof", "stage", "plain"] as const;
@@ -93,6 +94,8 @@ export interface Plan {
   music: string;
   cast: Record<string, Look>;
   shots: PlanShot[];
+  /** The banner of what the film promotes, which stands there without being planned. See cartoonPromo.ts. */
+  promo?: PlannedPromo;
 }
 
 /** Somebody the film already has: a name, what they are like, and their drawing if they were drawn before. */
@@ -155,10 +158,17 @@ const rules = (language: string, talking: boolean) => [
   `- The last shot holds the twist: a clear reaction, close or with a strong pose. It stays up for about three seconds after the last word, with nobody speaking, and then a circle closes on it: leave the people in a pose and feeling that is good to end on, the main one near the middle.`,
 ];
 
+/** What the planner is told about a banner it does not plan. */
+const standNote = (promo: PlannedPromo | undefined, from: number, to: number): string[] =>
+  promo && promo.from <= to && promo.to >= from
+    ? [``, `Lines ${promo.from} to ${promo.to} promote ${promo.name}. A banner stand with its real picture is drawn in those shots by itself, ${promo.wide ? "a wide one on two posts, above their heads or on the right" : "on the right, as tall as a person"}; you do not plan it.`,
+        `So in them: stay in one place that is out of doors or a shop, home or market, at most two people, camera "in", somebody points or looks right at it on the word that names it, and no thing, list or big sign that shows the product again.`]
+    : [];
+
 export function planPrompt(ask: {
-  title: string; language: string; lines: Timed[]; from: number; to: number; people: Person[]; free: boolean; cast?: Record<string, Look>; look?: string; before?: PlanShot;
+  title: string; language: string; lines: Timed[]; from: number; to: number; people: Person[]; free: boolean; cast?: Record<string, Look>; look?: string; before?: PlanShot; promo?: PlannedPromo;
 }): string {
-  const { title, language, lines, from, to, people, free, cast, look, before } = ask;
+  const { title, language, lines, from, to, people, free, cast, look, before, promo } = ask;
   const drawn = (one: Person) => one.look ?? cast?.[one.key];
   const talking = lines.some((one) => one.who);
   const whole = from === 0 && to === lines.length - 1;
@@ -187,6 +197,7 @@ export function planPrompt(ask: {
     ``,
     `How to make it good:`,
     ...rules(language, talking),
+    ...standNote(promo, from, to),
     ...(before ? [``, `The shot before yours, so that yours follows on from it:`, JSON.stringify(before)] : []),
     ``,
     `Answer as JSON, with nothing around it, and leave out what is empty:`,
@@ -232,9 +243,10 @@ export const wordsOf = (plan: Plan): string[] =>
 
 export async function writePlan(ask: { title: string; language: string; lines: Timed[]; people: Person[]; free: boolean; log: (line: string) => void; signal?: AbortSignal;
   /** What an earlier go got through, and where to put each part as it comes: a long film is planned in several. */
+  promo?: PlannedPromo;
   begun?: Plan & { planned: number }; keep?: (part: Plan & { planned: number }) => Promise<void>;
 }): Promise<Plan> {
-  const { title, language, lines, people, free, log, signal, begun, keep } = ask;
+  const { title, language, lines, people, free, log, signal, begun, keep, promo } = ask;
   const fixed = Object.fromEntries(people.flatMap((one) => (one.look ? [[one.key, one.look]] : [])));
   const parts = partsOf(lines.length);
 
@@ -261,7 +273,7 @@ export async function writePlan(ask: { title: string; language: string; lines: T
 
   const plan = async ([from, to]: [number, number], cast?: Record<string, Look>, before?: PlanShot) => {
     if (signal?.aborted) throw new Error("Cancelled.");
-    return askJson(planPrompt({ title, language, lines, from, to, people, free, cast, before, look: people.some((one) => !one.look && one.about) ? "yes" : undefined }), checked(from, to, !cast), { timeoutMs: 8 * 60_000 });
+    return askJson(planPrompt({ title, language, lines, from, to, people, free, cast, before, promo, look: people.some((one) => !one.look && one.about) ? "yes" : undefined }), checked(from, to, !cast), { timeoutMs: 8 * 60_000 });
   };
 
   let done: Plan & { planned: number };
@@ -287,8 +299,8 @@ export async function writePlan(ask: { title: string; language: string; lines: T
 }
 
 /** Asks whether the pictures tell the story, with a picture of every shot in front of it. */
-export function checkPrompt(ask: { title: string; language: string; lines: Timed[]; from: number; to: number; names: Record<string, string>; shots: PlanShot[]; again: boolean }): string {
-  const { title, language, lines, from, to, names, shots, again } = ask;
+export function checkPrompt(ask: { title: string; language: string; lines: Timed[]; from: number; to: number; names: Record<string, string>; shots: PlanShot[]; again: boolean; promo?: PlannedPromo }): string {
+  const { title, language, lines, from, to, names, shots, again, promo } = ask;
   const plain = (one: unknown) => JSON.stringify(one).replace(/\u200b/g, "");
   return [
     `You check a flat 2D animation before it is drawn. The pictures are small stills of every shot, two each: "early", and "late" when most of it has happened. Each has the number of its shot over it, which is the line it starts on.`,
@@ -306,6 +318,7 @@ export function checkPrompt(ask: { title: string; language: string; lines: Timed
     ``,
     `The rules it was made by:`,
     ...rules(language, lines.some((one) => one.who)),
+    ...standNote(promo, from, to),
     ``,
     `Go through the shots one by one. For each, read its lines, then look at its pictures, and ask what somebody watching would find wrong:`,
     `- Does everybody the line speaks of appear, and nobody who is not there? Do they do what the line says they do: run, hide, sit, laugh, cover their head, get hit, stay dry?`,

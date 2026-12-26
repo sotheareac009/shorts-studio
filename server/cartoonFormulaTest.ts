@@ -9,6 +9,7 @@
  */
 import { lookIn, nameIn } from "./cartoonCast.ts";
 import { MOODS, peopleRules, tagFor, type Players, type RoleVoices } from "./cartoonRoles.ts";
+import { promoRules, promoStep, type Promo } from "./cartoonPromo.ts";
 import { isKhmer } from "./prompts.ts";
 
 export function testPrompt(ask: {
@@ -24,8 +25,10 @@ export function testPrompt(ask: {
   voices?: RoleVoices;
   /** Who plays the others, when somebody already drawn does. */
   players?: Players;
+  /** Something to promote inside the story. */
+  promo?: Promo;
 }): string {
-  const { idea, seconds, target, moments, language, character, appearance, voices, players } = ask;
+  const { idea, seconds, target, moments, language, character, appearance, voices, players, promo } = ask;
   const khmer = isKhmer(language);
   return [
     `Write the script of a ${seconds}-second animated cartoon short: a funny little scene of people talking.`,
@@ -41,7 +44,8 @@ export function testPrompt(ask: {
     `3. Escalation: ${moments}. Every answer makes it worse. Somebody else bursts in and takes the wrong side.`,
     `4. The pivot. Something happens in front of them, or somebody notices something, and one of them blurts it out.`,
     `   The real reason comes out by accident, in their own words, through an everyday comparison.`,
-    `5. The twist. Short, ironic, and the last words of the film: best of all when it is something said earlier,`,
+    ...(promo ? [`5. ${promoStep(promo)[0]}`, ...promoStep(promo).slice(1)] : []),
+    `${promo ? 6 : 5}. The twist. Short, ironic, and the last words of the film: best of all when it is something said earlier,`,
     `   coming back from the wrong person's mouth. The narrator only if nobody in the scene can say it.`,
     ``,
     `Rules:`,
@@ -50,9 +54,10 @@ export function testPrompt(ask: {
     `- Numbers written as words.`,
     `- Never describe what the viewer can already see.`,
     `- Something happens while they talk, so that every line can be *shown*.`,
-    `- The characters and the story are original. No real living people, no brands, no logos.`,
+    `- The characters and the story are original. No real living people, ${promo ? `and no brand but ${promo.name}` : "no brands, no logos"}.`,
     ...storyRules(character, language, appearance),
     ...talkRules(character, language, seconds, voices, players),
+    ...(promo ? promoRules(promo) : []),
     khmer
       ? `- Write it in Khmer, in natural spoken Khmer, ending each sentence with ។`
       : `- Write it in plain spoken ${language}.`,
